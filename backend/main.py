@@ -167,7 +167,8 @@ async def check_rain(request: Request, trip: TripRequest):
     if not weather:
         raise HTTPException(status_code=422, detail="Weather data unavailable.")
 
-    max_prob = max((w.get("precipitation_probability", 0) for w in weather), default=0)
+    # Open-Meteo may return null for some hours; treat missing values as 0
+    max_prob = max((w.get("precipitation_probability") or 0 for w in weather), default=0)
     will_rain = max_prob >= 40
 
     return {

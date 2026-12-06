@@ -63,3 +63,17 @@ def test_check_rain_departure_time_normalized_to_utc(mock_weather, mock_route, m
     offset = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{year}-03-04T08:00-03:00"})
     assert offset.status_code == 200
     assert mock_weather.call_args.args[1] == f"{year}-03-04T11:00:00+00:00"
+
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+@patch("backend.main.get_route", new_callable=AsyncMock)
+@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+def test_check_rain_handles_null_precipitation(mock_weather, mock_route, mock_coords):
+    mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
+    mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
+    mock_weather.return_value = [{"precipitation_probability": None}, {"precipitation_probability": 55}]
+
+    response = client.post("/check-rain", json={"origin": "A", "destination": "B"})
+    assert response.status_code == 200
+    assert response.json()["max_precipitation_probability"] == 55
+    assert response.json()["will_rain"] is True

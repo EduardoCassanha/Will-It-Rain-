@@ -33,3 +33,15 @@ def test_check_rain_empty_origin():
 def test_check_rain_input_too_long():
     response = client.post("/check-rain", json={"origin": "a" * 201, "destination": "Campinas"})
     assert response.status_code == 422
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+def test_check_rain_location_not_found_keeps_detail(mock_coords):
+    mock_coords.return_value = None
+    response = client.post("/check-rain", json={"origin": "Nowhere", "destination": "Campinas"})
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Origin 'Nowhere' not found."}
+
+def test_unknown_route_stays_neutral():
+    response = client.get("/does-not-exist")
+    assert response.status_code == 404
+    assert response.json() == {"error": "Not found."}

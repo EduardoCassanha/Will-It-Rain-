@@ -70,6 +70,10 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 @app.exception_handler(404)
 async def not_found_handler(request: Request, exc):
+    detail = getattr(exc, "detail", None)
+    # Keep unknown routes neutral, but preserve messages raised by the app itself
+    if detail and detail != "Not Found":
+        return JSONResponse(status_code=404, content={"detail": detail})
     return JSONResponse(status_code=404, content={"error": "Not found."})
 
 @app.exception_handler(500)

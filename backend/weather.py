@@ -12,7 +12,11 @@ async def get_weather_for_points(points: list, departure_time: str) -> list[dict
         return []
 
     try:
-        base_time = datetime.fromisoformat(departure_time).replace(tzinfo=timezone.utc)
+        base_time = datetime.fromisoformat(departure_time)
+        if base_time.tzinfo is None:
+            base_time = base_time.replace(tzinfo=timezone.utc)
+        else:
+            base_time = base_time.astimezone(timezone.utc)
         latitudes = [str(p["lat"]) for p in points]
         longitudes = [str(p["lon"]) for p in points]
 

@@ -124,6 +124,16 @@ class TripRequest(BaseModel):
             raise ValueError('Field too long')
         return v
 
+    @field_validator('departure_time')
+    @classmethod
+    def normalize_to_utc(cls, v):
+        if v is None:
+            return v
+        # Naive datetimes are assumed to be UTC, matching the forecast timezone
+        if v.tzinfo is None:
+            return v.replace(tzinfo=timezone.utc)
+        return v.astimezone(timezone.utc)
+
 @app.get("/")
 async def root():
     return {"message": "Will It Rain API is on!"}

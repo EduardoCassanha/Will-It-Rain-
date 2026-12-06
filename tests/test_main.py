@@ -45,3 +45,21 @@ def test_unknown_route_stays_neutral():
     response = client.get("/does-not-exist")
     assert response.status_code == 404
     assert response.json() == {"error": "Not found."}
+
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+@patch("backend.main.get_route", new_callable=AsyncMock)
+@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+def test_check_rain_departure_time_normalized_to_utc(mock_weather, mock_route, mock_coords):
+    mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
+    mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
+    mock_weather.return_value = [{"precipitation_probability": 20}]
+    year = datetime.now(timezone.utc).year + 1
+
+    naive = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{year}-03-04T08:00"})
+    assert naive.status_code == 200
+    assert mock_weather.call_args.args[1] == f"{year}-03-04T08:00:00+00:00"
+
+    offset = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{year}-03-04T08:00-03:00"})
+    assert offset.status_code == 200
+    assert mock_weather.call_args.args[1] == f"{year}-03-04T11:00:00+00:00"

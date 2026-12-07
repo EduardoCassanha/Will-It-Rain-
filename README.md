@@ -132,6 +132,8 @@ python -m http.server 5500
 
 Open `http://localhost:5500` in your browser.
 
+After editing `style.css` or `script.js`, run `python scripts/bump_asset_versions.py` so `index.html` links the new content hash (browsers cache assets for hours; a test fails if a link is stale).
+
 **Run tests:**
 ```bash
 python -m pytest

@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Will It Rain?</title>
-  <link rel="stylesheet" href="style.css?v=4055e1c506">
+  <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
+  <link rel="stylesheet" href="style.css?v=098fecfc0c">
 </head>
 <body>
   <div class="container">
@@ -49,13 +50,31 @@
       <div class="verdict" id="verdict"></div>
       <div class="recommendation" id="recommendation"></div>
       <div class="probability" id="probability"></div>
-      <div class="timeline" id="timeline" hidden>
-        <h2 class="timeline-title" id="timeline-title">Along the route</h2>
-        <ol class="timeline-list" id="timeline-list"></ol>
+      <div class="route-map" id="route-map" hidden></div>
+      <div class="route-bar-wrap" id="route-bar-wrap" hidden>
+        <div class="route-bar-ends">
+          <span id="route-bar-start"></span>
+          <span id="route-bar-end"></span>
+        </div>
+        <div class="route-bar" id="route-bar" role="group"></div>
+        <p class="route-detail" id="route-detail" aria-live="polite"></p>
+        <ul class="route-legend" id="route-legend"></ul>
       </div>
     </div>
+
+    <footer class="site-footer">
+      <p>
+        <span id="credit-forecast">Forecast</span> <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> ·
+        <span id="credit-routes">Routes</span> <a href="https://openrouteservice.org/" target="_blank" rel="noopener">openrouteservice</a> ·
+        <span id="credit-search">Search</span> <a href="https://locationiq.com/" target="_blank" rel="noopener">LocationIQ</a> ·
+        <span id="credit-mapData">Map data</span> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>
+      </p>
+      <p><a href="https://github.com/EduardoCassanha/Will-It-Rain-" target="_blank" rel="noopener">GitHub</a></p>
+    </footer>
   </div>
 
-  <script src="script.js?v=469f9b4871"></script>
+  <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
+  <script src="route-view.js?v=1308a39304"></script>
+  <script src="script.js?v=87fb65ae20"></script>
 </body>
 </html>

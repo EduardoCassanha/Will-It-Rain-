@@ -14,11 +14,17 @@ const i18n = {
         umbrella: "Take an umbrella!",
         good: "You're good to go!",
         maxProb: (prob) => `Max precipitation probability: ${prob}%`,
-        around: (hour) => ` around ${hour}:00h`,
+        around: (time) => ` around ${time}`,
+        credits: { forecast: "Forecast", routes: "Routes", search: "Search", mapData: "Map data" },
         locale: "en-US",
-        timelineTitle: "Along the route",
         routeAria: (from, to) => `Route from ${from} to ${to}`,
-        timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
+        mapAria: "Map of the route, coloured by chance of rain",
+        barAria: "Your trip from start to finish, by chance of rain",
+        tiers: { dry: "Dry", possible: "Rain possible", likely: "Rain likely", veryLikely: "Rain very likely" },
+        barSummary: (pct) => pct === 0 ? "No rain expected along the way. Tap a stretch for details."
+            : `Rain likely on ${pct}% of the way. Tap a stretch for details.`,
+        stretchDetail: (s) => `${s.time} · km ${s.from}–${s.to} · ${s.tier} · ${s.prob}%${s.mm ? ` · ${s.mm} mm` : ''}`,
+        stretchAria: (s) => `${s.time}, km ${s.from} to ${s.to}: ${s.tier}, ${s.prob}%`,
         errValidation: "Please check the origin and destination you entered.",
         errRateLimit: "Too many requests. Please wait a minute and try again.",
         errOriginNotFound: (place) => `Origin "${place}" not found.`,
@@ -46,11 +52,17 @@ const i18n = {
         umbrella: "Leve um guarda-chuva!",
         good: "Pode ir tranquilo!",
         maxProb: (prob) => `Probabilidade máxima de chuva: ${prob}%`,
-        around: (hour) => ` por volta das ${hour}h.`,
+        around: (time) => ` por volta das ${time}`,
+        credits: { forecast: "Previsão", routes: "Rotas", search: "Busca", mapData: "Dados do mapa" },
         locale: "pt-BR",
-        timelineTitle: "Ao longo da rota",
         routeAria: (from, to) => `Rota de ${from} até ${to}`,
-        timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
+        mapAria: "Mapa da rota, colorido pela chance de chuva",
+        barAria: "Sua viagem do início ao fim, pela chance de chuva",
+        tiers: { dry: "Seco", possible: "Chuva possível", likely: "Chuva provável", veryLikely: "Chuva muito provável" },
+        barSummary: (pct) => pct === 0 ? "Sem chuva prevista no caminho. Toque num trecho para ver detalhes."
+            : `Chuva provável em ${pct}% do caminho. Toque num trecho para ver detalhes.`,
+        stretchDetail: (s) => `${s.time} · km ${s.from}–${s.to} · ${s.tier} · ${s.prob}%${s.mm ? ` · ${s.mm} mm` : ''}`,
+        stretchAria: (s) => `${s.time}, km ${s.from} a ${s.to}: ${s.tier}, ${s.prob}%`,
         errValidation: "Verifique a origem e o destino informados.",
         errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
         errOriginNotFound: (place) => `Origem "${place}" não encontrada.`,
@@ -83,6 +95,11 @@ function setLang(lang) {
   document.getElementById('origin').placeholder = t.originPlaceholder;
   document.getElementById('destination').placeholder = t.destinationPlaceholder;
   document.getElementById('btn').textContent = t.btn;
+
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+  for (const [key, label] of Object.entries(t.credits)) {
+      document.getElementById(`credit-${key}`).textContent = label;
+  }
 
   document.getElementById('lang-en').classList.toggle('active', lang === 'en');
   document.getElementById('lang-pt').classList.toggle('active', lang === 'pt');
@@ -119,14 +136,14 @@ function renderResult(data) {
         );
 
         if (maxPoint.precipitation_probability > 0) {
-            const hour = parseUtc(maxPoint.time).getHours();
-            detailText += t.around(hour);
+            detailText += t.around(formatTime(maxPoint.arrival ?? maxPoint.time));
         }
     }
 
     document.getElementById('probability').textContent = detailText;
     renderRouteSummary(data.route);
-    renderTimeline(data.route_weather || []);
+    const stretches = renderRouteMap(data.route, data.route_weather || []);
+    renderRouteBar(stretches, data.route);
 }
 
 // Shows where the API actually resolved each endpoint, so a wrong guess
@@ -148,6 +165,103 @@ function renderRouteSummary(route) {
         `${km.format(route.distance_km)} km · ${formatDuration(route.duration_minutes)}`;
 }
 
+function renderRouteMap(route, points) {
+    const container = document.getElementById('route-map');
+    container.setAttribute('aria-label', i18n[currentLang].mapAria);
+    // Leaflet is vendored, but keep the rest of the result usable if it failed to load
+    if (typeof L === 'undefined') {
+        container.hidden = true;
+        return [];
+    }
+    return RouteView.render(container, route, points);
+}
+
+let currentStretches = [];
+
+function stretchInfo(stretch) {
+    const t = i18n[currentLang];
+    const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 0 });
+    const mm = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 });
+    const p = stretch.point;
+    return {
+        time: formatTime(p.arrival ?? p.time),
+        from: km.format(stretch.fromKm),
+        to: km.format(stretch.toKm),
+        tier: t.tiers[stretch.tier.key],
+        prob: p.precipitation_probability ?? 0,
+        mm: p.precipitation_mm > 0 ? mm.format(p.precipitation_mm) : '',
+    };
+}
+
+// The whole trip as one bar: each stretch as wide as its distance, coloured
+// like the map. Hovering or focusing a stretch highlights it on the map too.
+function renderRouteBar(stretches, route) {
+    const t = i18n[currentLang];
+    currentStretches = stretches;
+    const wrap = document.getElementById('route-bar-wrap');
+    const bar = document.getElementById('route-bar');
+    wrap.hidden = stretches.length === 0;
+    bar.replaceChildren();
+    if (wrap.hidden) return;
+
+    bar.setAttribute('aria-label', t.barAria);
+    stretches.forEach((stretch, i) => {
+        const seg = document.createElement('button');
+        seg.type = 'button';
+        seg.className = 'route-seg';
+        seg.style.flexGrow = String(stretch.toKm - stretch.fromKm);
+        seg.style.background = stretch.tier.color;
+        seg.setAttribute('aria-label', t.stretchAria(stretchInfo(stretch)));
+        seg.addEventListener('mouseenter', () => RouteView.highlight(i));
+        seg.addEventListener('focus', () => RouteView.highlight(i));
+        seg.addEventListener('click', () => RouteView.highlight(i));
+        seg.addEventListener('mouseleave', () => RouteView.highlight(-1));
+        seg.addEventListener('blur', () => RouteView.highlight(-1));
+        bar.appendChild(seg);
+    });
+
+    const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 0 });
+    const first = stretches[0].point;
+    const last = stretches.at(-1).point;
+    document.getElementById('route-bar-start').textContent = `${formatTime(first.arrival ?? first.time)} · km 0`;
+    document.getElementById('route-bar-end').textContent =
+        `${formatTime(last.arrival ?? last.time)} · km ${km.format(route?.distance_km ?? stretches.at(-1).toKm)}`;
+
+    const legend = document.getElementById('route-legend');
+    legend.replaceChildren(...[...RouteView.TIERS].reverse().map((tier) => {
+        const li = document.createElement('li');
+        const swatch = document.createElement('span');
+        swatch.className = 'route-swatch';
+        swatch.style.background = tier.color;
+        li.append(swatch, t.tiers[tier.key]);
+        return li;
+    }));
+
+    showStretchDetail(-1);
+}
+
+function showStretchDetail(index) {
+    const t = i18n[currentLang];
+    const detail = document.getElementById('route-detail');
+    [...document.querySelectorAll('.route-seg')].forEach((seg, i) => seg.classList.toggle('active', i === index));
+    if (index >= 0 && currentStretches[index]) {
+        detail.textContent = t.stretchDetail(stretchInfo(currentStretches[index]));
+        return;
+    }
+    const totalKm = currentStretches.reduce((sum, s) => sum + (s.toKm - s.fromKm), 0);
+    const rainyKm = currentStretches
+        .filter((s) => (s.point.precipitation_probability ?? 0) >= 40)
+        .reduce((sum, s) => sum + (s.toKm - s.fromKm), 0);
+    detail.textContent = t.barSummary(totalKm > 0 ? Math.round((rainyKm / totalKm) * 100) : 0);
+}
+
+if (typeof RouteView !== 'undefined') RouteView.onHighlight(showStretchDetail);
+
+function formatTime(value) {
+    return new Intl.DateTimeFormat(i18n[currentLang].locale, { hour: 'numeric', minute: '2-digit' })
+        .format(parseUtc(value));
+}
+
 function formatDuration(minutes) {
     const total = Math.max(0, Math.round(minutes));
     const h = Math.floor(total / 60);
@@ -159,67 +273,6 @@ function formatDuration(minutes) {
 // The API returns naive UTC timestamps (e.g. "2026-12-06T14:00").
 function parseUtc(time) {
     return new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(time) ? time : time + 'Z');
-}
-
-// Several route points usually fall in the same forecast hour, so collapse
-// them into one row per hour, keeping the worst values for that hour.
-function groupByHour(points) {
-    const groups = [];
-    for (const p of points) {
-        const last = groups[groups.length - 1];
-        const prob = p.precipitation_probability ?? 0;
-        const mm = p.precipitation_mm ?? 0;
-        if (last && last.time === p.time) {
-            last.prob = Math.max(last.prob, prob);
-            last.mm = Math.max(last.mm, mm);
-        } else {
-            groups.push({ time: p.time, prob, mm });
-        }
-    }
-    return groups;
-}
-
-function renderTimeline(points) {
-    const t = i18n[currentLang];
-    const container = document.getElementById('timeline');
-    const list = document.getElementById('timeline-list');
-
-    document.getElementById('timeline-title').textContent = t.timelineTitle;
-    list.replaceChildren();
-    container.hidden = points.length === 0;
-
-    const timeFmt = new Intl.DateTimeFormat(t.locale, { hour: 'numeric', minute: '2-digit' });
-    const mmFmt = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 });
-
-    for (const g of groupByHour(points)) {
-        const time = timeFmt.format(parseUtc(g.time));
-
-        const li = document.createElement('li');
-        li.className = 'timeline-row' + (g.prob >= 40 ? ' rainy' : '');
-        li.setAttribute('aria-label', t.timelineAria(time, g.prob));
-
-        const timeEl = document.createElement('span');
-        timeEl.className = 'timeline-time';
-        timeEl.textContent = time;
-
-        const bar = document.createElement('span');
-        bar.className = 'timeline-bar';
-        const fill = document.createElement('span');
-        fill.className = 'timeline-fill';
-        fill.style.width = `${Math.min(100, Math.max(0, g.prob))}%`;
-        bar.appendChild(fill);
-
-        const probEl = document.createElement('span');
-        probEl.className = 'timeline-prob';
-        probEl.textContent = `${g.prob}%`;
-
-        const mmEl = document.createElement('span');
-        mmEl.className = 'timeline-mm';
-        mmEl.textContent = g.mm > 0 ? `${mmFmt.format(g.mm)} mm` : '';
-
-        li.append(timeEl, bar, probEl, mmEl);
-        list.appendChild(li);
-    }
 }
 
 setLang(currentLang);

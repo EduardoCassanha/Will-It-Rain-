@@ -63,10 +63,11 @@ const RouteView = (() => {
     function ensureMap(container) {
         if (map) return map;
         map = L.map(container, { zoomControl: true, scrollWheelZoom: false, attributionControl: true });
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        // OSM's standard tiles need no key (CARTO's now do outside localhost);
+        // style.css darkens them to match the page.
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-            subdomains: 'abcd',
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         }).addTo(map);
         layer = L.layerGroup().addTo(map);
         return map;

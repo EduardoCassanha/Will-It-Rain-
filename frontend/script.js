@@ -15,6 +15,18 @@ const i18n = {
         good: "You're good to go!",
         maxProb: (prob) => `Max precipitation probability: ${prob}%`,
         around: (hour) => ` around ${hour}:00h`,
+        locale: "en-US",
+        timelineTitle: "Along the route",
+        timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
+        errValidation: "Please check the origin and destination you entered.",
+        errRateLimit: "Too many requests. Please wait a minute and try again.",
+        errOriginNotFound: (place) => `Origin "${place}" not found.`,
+        errDestinationNotFound: (place) => `Destination "${place}" not found.`,
+        errNotFound: "Location not found. Try a more specific name.",
+        errNoRoute: "No driving route found between these locations.",
+        errWeatherUnavailable: "Weather data is unavailable right now. Please try again later.",
+        errNetwork: "Could not reach the server. Check your connection and try again.",
+        errGeneric: "Something went wrong. Please try again.",
     },
     pt: {
         subtitle: "Veja se você precisa de guarda-chuva na sua viagem",
@@ -32,12 +44,25 @@ const i18n = {
         good: "Pode ir tranquilo!",
         maxProb: (prob) => `Probabilidade máxima de chuva: ${prob}%`,
         around: (hour) => ` por volta das ${hour}h.`,
+        locale: "pt-BR",
+        timelineTitle: "Ao longo da rota",
+        timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
+        errValidation: "Verifique a origem e o destino informados.",
+        errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
+        errOriginNotFound: (place) => `Origem "${place}" não encontrada.`,
+        errDestinationNotFound: (place) => `Destino "${place}" não encontrado.`,
+        errNotFound: "Local não encontrado. Tente um nome mais específico.",
+        errNoRoute: "Nenhuma rota de carro encontrada entre esses locais.",
+        errWeatherUnavailable: "Dados do tempo indisponíveis no momento. Tente novamente mais tarde.",
+        errNetwork: "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
+        errGeneric: "Algo deu errado. Tente novamente.",
     }
 }
 
 let currentLang = localStorage.getItem('lang') || 'en';
 
 let lastData = null;
+let lastError = null;
 
 function setLang(lang) {
   currentLang = lang;
@@ -56,22 +81,111 @@ function setLang(lang) {
   document.getElementById('lang-en').classList.toggle('active', lang === 'en');
   document.getElementById('lang-pt').classList.toggle('active', lang === 'pt');
 
-  if (lastData) {
-      document.getElementById('recommendation').textContent = lastData.will_rain ? i18n[lang].umbrella : i18n[lang].good;
+  if (lastData) renderResult(lastData);
+  if (lastError) renderError(lastError);
+}
 
-      const prob = lastData.max_precipitation_probability ?? 0;
-      let detailText = i18n[lang].maxProb(prob);
+class ApiError extends Error {
+    constructor(key, arg) {
+        super(key);
+        this.key = key;
+        this.arg = arg;
+    }
+}
 
-      if (lastData.route_weather && lastData.route_weather.length > 0) {
-          const maxPoint = lastData.route_weather.reduce((prev, current) => (prev.precipitation_probability > current.precipitation_probability) ? prev : current);
-          if (maxPoint.precipitation_probability > 0) {
-              const hour = new Date(maxPoint.time + 'Z').getHours();
-              detailText += i18n[lang].around(hour);
-          }
-      }
+function renderError(err) {
+    const msg = i18n[currentLang][err.key] ?? i18n[currentLang].errGeneric;
+    document.getElementById('error').textContent = typeof msg === 'function' ? msg(err.arg) : msg;
+}
 
-      document.getElementById('probability').textContent = detailText;
-  }
+function renderResult(data) {
+    const t = i18n[currentLang];
+
+    document.getElementById('verdict').textContent = data.will_rain ? '☂️' : '☀️';
+    document.getElementById('recommendation').textContent = data.will_rain ? t.umbrella : t.good;
+
+    const prob = data.max_precipitation_probability ?? 0;
+    let detailText = t.maxProb(prob);
+
+    if (data.route_weather && data.route_weather.length > 0) {
+        const maxPoint = data.route_weather.reduce((prev, current) =>
+            (prev.precipitation_probability > current.precipitation_probability) ? prev : current
+        );
+
+        if (maxPoint.precipitation_probability > 0) {
+            const hour = parseUtc(maxPoint.time).getHours();
+            detailText += t.around(hour);
+        }
+    }
+
+    document.getElementById('probability').textContent = detailText;
+    renderTimeline(data.route_weather || []);
+}
+
+// The API returns naive UTC timestamps (e.g. "2026-12-06T14:00").
+function parseUtc(time) {
+    return new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(time) ? time : time + 'Z');
+}
+
+// Several route points usually fall in the same forecast hour, so collapse
+// them into one row per hour, keeping the worst values for that hour.
+function groupByHour(points) {
+    const groups = [];
+    for (const p of points) {
+        const last = groups[groups.length - 1];
+        const prob = p.precipitation_probability ?? 0;
+        const mm = p.precipitation_mm ?? 0;
+        if (last && last.time === p.time) {
+            last.prob = Math.max(last.prob, prob);
+            last.mm = Math.max(last.mm, mm);
+        } else {
+            groups.push({ time: p.time, prob, mm });
+        }
+    }
+    return groups;
+}
+
+function renderTimeline(points) {
+    const t = i18n[currentLang];
+    const container = document.getElementById('timeline');
+    const list = document.getElementById('timeline-list');
+
+    document.getElementById('timeline-title').textContent = t.timelineTitle;
+    list.replaceChildren();
+    container.hidden = points.length === 0;
+
+    const timeFmt = new Intl.DateTimeFormat(t.locale, { hour: 'numeric', minute: '2-digit' });
+    const mmFmt = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 });
+
+    for (const g of groupByHour(points)) {
+        const time = timeFmt.format(parseUtc(g.time));
+
+        const li = document.createElement('li');
+        li.className = 'timeline-row' + (g.prob >= 40 ? ' rainy' : '');
+        li.setAttribute('aria-label', t.timelineAria(time, g.prob));
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'timeline-time';
+        timeEl.textContent = time;
+
+        const bar = document.createElement('span');
+        bar.className = 'timeline-bar';
+        const fill = document.createElement('span');
+        fill.className = 'timeline-fill';
+        fill.style.width = `${Math.min(100, Math.max(0, g.prob))}%`;
+        bar.appendChild(fill);
+
+        const probEl = document.createElement('span');
+        probEl.className = 'timeline-prob';
+        probEl.textContent = `${g.prob}%`;
+
+        const mmEl = document.createElement('span');
+        mmEl.className = 'timeline-mm';
+        mmEl.textContent = g.mm > 0 ? `${mmFmt.format(g.mm)} mm` : '';
+
+        li.append(timeEl, bar, probEl, mmEl);
+        list.appendChild(li);
+    }
 }
 
 setLang(currentLang);
@@ -109,36 +223,20 @@ async function handleSubmit() {
     btn.textContent = i18n[currentLang].btnLoading;
     result.classList.remove('show');
     error.classList.remove('show');
+    lastData = null;
+    lastError = null;
 
     try {
         const data = await fetchWeather(origin, destination, departure);
         lastData = data;
 
-        document.getElementById('verdict').textContent = data.will_rain ? '☂️' : '☀️';
-        document.getElementById('recommendation').textContent = data.will_rain ? i18n[currentLang].umbrella : i18n[currentLang].good;
-
-        const prob = data.max_precipitation_probability ?? 0;
-
-        let detailText = i18n[currentLang].maxProb(prob);
-
-        if (data.route_weather && data.route_weather.length > 0) {
-            const maxPoint = data.route_weather.reduce((prev, current) =>
-                (prev.precipitation_probability > current.precipitation_probability) ? prev : current
-            );
-
-            if (maxPoint.precipitation_probability > 0) {
-                const hour = new Date(maxPoint.time + 'Z').getHours();
-                detailText += i18n[currentLang].around(hour);
-            }
-        }
-
-        document.getElementById('probability').textContent = detailText;
+        renderResult(data);
         result.classList.add('show');
 
     } catch (e) {
-        const errorElement = document.getElementById('error');
-        errorElement.textContent = e.message;
-        errorElement.classList.add('show');
+        lastError = e instanceof ApiError ? e : new ApiError('errGeneric');
+        renderError(lastError);
+        error.classList.add('show');
     } finally {
         btn.disabled = false;
         btn.textContent = i18n[currentLang].btn;
@@ -152,17 +250,47 @@ async function fetchWeather(origin, destination, departure) {
         body.departure_time = localDate.toISOString();
     }
 
-    const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-    });
+    let response;
+    try {
+        response = await fetch(API_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+    } catch {
+        throw new ApiError('errNetwork');
+    }
 
     if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        const errorMessage = errorData.detail || 'API error';
-        throw new Error(errorMessage);
+        throw toApiError(response.status, errorData.detail);
     }
 
     return await response.json();
+}
+
+// FastAPI returns `detail` as a string for HTTPException and as an array for
+// request validation (422); slowapi's 429 and the generic 404/500 handlers
+// return `{"error": ...}` with no `detail` at all.
+function toApiError(status, detail) {
+    if (status === 429) return new ApiError('errRateLimit');
+
+    if (Array.isArray(detail)) return new ApiError('errValidation');
+
+    const text = typeof detail === 'string' ? detail : '';
+
+    if (status === 404) {
+        const match = text.match(/^(Origin|Destination) '(.*)' not found\.?$/);
+        if (match) {
+            return new ApiError(match[1] === 'Origin' ? 'errOriginNotFound' : 'errDestinationNotFound', match[2]);
+        }
+        return new ApiError('errNotFound');
+    }
+
+    if (status === 400 && /past/i.test(text)) return new ApiError('alertPast');
+    if (status === 422 && /route/i.test(text)) return new ApiError('errNoRoute');
+    if (status === 422 && /weather/i.test(text)) return new ApiError('errWeatherUnavailable');
+    if (status === 422) return new ApiError('errValidation');
+
+    return new ApiError('errGeneric');
 }

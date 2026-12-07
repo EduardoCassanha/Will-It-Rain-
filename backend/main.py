@@ -22,7 +22,7 @@ ENV = os.getenv("ENV", "development").lower()
 from backend.geocoding import get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
-from backend.weather import get_weather_for_points
+from backend.weather import MAX_FORECAST_DAYS, get_weather_for_points, is_within_forecast_horizon
 
 logging.basicConfig(
     level=logging.INFO,
@@ -146,6 +146,8 @@ async def check_rain(request: Request, trip: TripRequest):
     departure = trip.departure_time or now
     if departure < (now - timedelta(minutes=5)):
         raise HTTPException(status_code=400, detail="Departure date cannot be in the past.")
+    if not is_within_forecast_horizon(departure, now=now):
+        raise HTTPException(status_code=400, detail=f"Departure is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
     origin_coords, destination_coords = await asyncio.gather(
         get_coordinates(trip.origin),
@@ -161,6 +163,10 @@ async def check_rain(request: Request, trip: TripRequest):
 
     if not route_points:
         raise HTTPException(status_code=422, detail="No ground route found between these locations.")
+
+    trip_minutes = max(p["estimated_minutes"] for p in route_points)
+    if not is_within_forecast_horizon(departure, trip_minutes, now=now):
+        raise HTTPException(status_code=400, detail=f"Arrival is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
     weather = await get_weather_for_points(route_points, departure.isoformat())
 

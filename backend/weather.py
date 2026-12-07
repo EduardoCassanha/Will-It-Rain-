@@ -4,6 +4,27 @@ from backend.http_client import http_client
 
 logger = logging.getLogger(__name__)
 
+# Open-Meteo serves at most 16 forecast days, counted from today 00:00 UTC
+MAX_FORECAST_DAYS = 16
+# A forecast hour further than this from the arrival time is not a match
+MAX_MATCH_GAP = timedelta(hours=1)
+
+
+def forecast_horizon_end(now: datetime | None = None) -> datetime:
+    now = now or datetime.now(timezone.utc)
+    today = now.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return today + timedelta(days=MAX_FORECAST_DAYS)
+
+
+def is_within_forecast_horizon(start: datetime, minutes: float = 0, now: datetime | None = None) -> bool:
+    return start + timedelta(minutes=minutes) < forecast_horizon_end(now)
+
+
+def forecast_days_for(last_arrival: datetime, now: datetime | None = None) -> int:
+    now = now or datetime.now(timezone.utc)
+    days = (last_arrival.astimezone(timezone.utc).date() - now.astimezone(timezone.utc).date()).days + 1
+    return max(1, min(days, MAX_FORECAST_DAYS))
+
 async def get_weather_for_points(points: list, departure_time: str) -> list[dict]:
     MAX_POINTS = 50
     if not points or len(points) > MAX_POINTS:
@@ -19,6 +40,7 @@ async def get_weather_for_points(points: list, departure_time: str) -> list[dict
             base_time = base_time.astimezone(timezone.utc)
         latitudes = [str(p["lat"]) for p in points]
         longitudes = [str(p["lon"]) for p in points]
+        last_arrival = base_time + timedelta(minutes=max(p["estimated_minutes"] for p in points))
 
         url = "https://api.open-meteo.com/v1/forecast"
         params = {
@@ -26,7 +48,7 @@ async def get_weather_for_points(points: list, departure_time: str) -> list[dict
             "longitude": ",".join(longitudes),
             "hourly": "precipitation_probability,precipitation",
             "timezone": "UTC",
-            "forecast_days": 2
+            "forecast_days": forecast_days_for(last_arrival)
         }
 
         headers = {"User-Agent": "WillItRain/1.0 (https://github.com/EduardoCassanha/Will-It-Rain-)"}
@@ -59,6 +81,9 @@ async def get_weather_for_points(points: list, departure_time: str) -> list[dict
 
                 api_times = [datetime.fromisoformat(t).replace(tzinfo=timezone.utc) for t in times]
                 idx = min(range(len(api_times)), key=lambda j: abs(api_times[j] - arrival))
+                if abs(api_times[idx] - arrival) > MAX_MATCH_GAP:
+                    logger.warning(f"WEATHER: No forecast hour near arrival for point {i}")
+                    continue
 
                 results.append({
                     "lat": point["lat"],

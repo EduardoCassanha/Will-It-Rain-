@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 from backend.main import app
 from unittest.mock import AsyncMock, patch
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 client = TestClient(app)
 
@@ -54,15 +54,15 @@ def test_check_rain_departure_time_normalized_to_utc(mock_weather, mock_route, m
     mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
     mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
     mock_weather.return_value = [{"precipitation_probability": 20}]
-    year = datetime.now(timezone.utc).year + 1
+    day = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
 
-    naive = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{year}-03-04T08:00"})
+    naive = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{day}T08:00"})
     assert naive.status_code == 200
-    assert mock_weather.call_args.args[1] == f"{year}-03-04T08:00:00+00:00"
+    assert mock_weather.call_args.args[1] == f"{day}T08:00:00+00:00"
 
-    offset = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{year}-03-04T08:00-03:00"})
+    offset = client.post("/check-rain", json={"origin": "A", "destination": "B", "departure_time": f"{day}T08:00-03:00"})
     assert offset.status_code == 200
-    assert mock_weather.call_args.args[1] == f"{year}-03-04T11:00:00+00:00"
+    assert mock_weather.call_args.args[1] == f"{day}T11:00:00+00:00"
 
 
 @patch("backend.main.get_coordinates", new_callable=AsyncMock)

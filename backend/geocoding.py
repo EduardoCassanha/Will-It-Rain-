@@ -11,6 +11,28 @@ logger = logging.getLogger(__name__)
 LIQ_TOKEN = os.getenv("LOCATIONIQ_TOKEN")
 LIQ_BASE_URL = "https://us1.locationiq.com/v1/search"
 
+def short_label(location: dict) -> str:
+    """A readable 'Place, City, State' label instead of LocationIQ's full display_name."""
+    address = location.get("address") or {}
+    first = location.get("display_name", "").split(",")[0].strip()
+
+    if first and first == address.get("house_number") and address.get("road"):
+        # Plain street address: "1000, Avenida Paulista" reads better as "Avenida Paulista, 1000"
+        place = f"{address['road']}, {address['house_number']}"
+    else:
+        place = first or address.get("road")
+
+    locality = next(
+        (address[k] for k in ("city", "town", "village", "municipality", "county") if address.get(k)),
+        None,
+    )
+    parts = []
+    for part in (place, locality, address.get("state")):
+        if part and part not in parts:
+            parts.append(part)
+    return ", ".join(parts) or location.get("display_name", "")
+
+
 async def get_coordinates(address: str) -> Optional[dict]:
     if not LIQ_TOKEN:
         logger.error("GEOCODING: LOCATIONIQ_TOKEN missing in environment")
@@ -20,7 +42,8 @@ async def get_coordinates(address: str) -> Optional[dict]:
         'key': LIQ_TOKEN,
         'q': address,
         'format': "json",
-        'limit': 1
+        'limit': 1,
+        'addressdetails': 1,
     }
     headers = {
         "User-Agent": "WillItRain/1.0 (https://github.com/EduardoCassanha/Will-It-Rain-)"
@@ -46,6 +69,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
         logger.info(f"GEOCODING: Found location for {address}")
         return {
             "name": location["display_name"],
+            "label": short_label(location),
             "lat": float(location["lat"]),
             "lon": float(location["lon"])
         }

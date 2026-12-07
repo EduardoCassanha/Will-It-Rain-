@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=409cdc4031">
+  <link rel="stylesheet" href="style.css?v=34806cf4c7">
 </head>
 <body>
   <div class="stage">
@@ -83,7 +83,9 @@
           <button type="button" class="chip" role="radio" data-when="in1" aria-checked="false">+1 h</button>
           <button type="button" class="chip" role="radio" data-when="in3" aria-checked="false">+3 h</button>
           <button type="button" class="chip" role="radio" data-when="tomorrow" aria-checked="false">Tomorrow 8 AM</button>
-          <button type="button" class="chip" role="radio" data-when="custom" aria-checked="false">Pick…</button>
+          <button type="button" class="chip chip-icon" role="radio" data-when="custom" aria-checked="false" aria-label="Pick…" title="Pick…">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3.5 10h17M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
         </div>
         <input type="datetime-local" id="departure_time" class="custom-time" aria-labelledby="when-label" hidden>
       </div>
@@ -110,6 +112,7 @@
 
     <section class="result" id="result" hidden>
       <p class="route-places" id="route-places"></p>
+      <div class="verdict-card">
       <div class="verdict">
         <div class="verdict-icon" id="verdict-icon" aria-hidden="true"></div>
         <div class="verdict-text">
@@ -122,6 +125,7 @@
         </div>
       </div>
       <ul class="stats" id="route-stats"></ul>
+      </div>
       <div class="route-bar-wrap" id="route-bar-wrap" hidden>
         <div class="route-bar-ends">
           <span id="route-bar-start"></span>
@@ -146,6 +150,6 @@
 
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="route-view.js?v=b8027bb1d9"></script>
-  <script src="script.js?v=d2c59b63b1"></script>
+  <script src="script.js?v=9e3392e0ea"></script>
 </body>
 </html>

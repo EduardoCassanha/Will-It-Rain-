@@ -20,6 +20,7 @@ const i18n = {
         lowAll: "Low chance all the way",
         pctLabel: "max. chance",
         stats: { distance: "distance", duration: "drive", arrival: "arrival", intensity: "peak rain", none: "no rain" },
+        durationShort: (h, m) => h === 0 ? `${m} min` : `${h}h ${String(m).padStart(2, "0")}m`,
         credits: { forecast: "Forecast", routes: "Routes", search: "Search", mapData: "Map data" },
         locale: "en-US",
         routeAria: (from, to) => `Route from ${from} to ${to}`,
@@ -62,7 +63,8 @@ const i18n = {
         peakAt: (time) => `Pico por volta das ${time}`,
         lowAll: "Chance baixa no caminho todo",
         pctLabel: "chance máx.",
-        stats: { distance: "distância", duration: "de viagem", arrival: "chegada", intensity: "pico de chuva", none: "sem chuva" },
+        stats: { distance: "distância", duration: "viagem", arrival: "chegada", intensity: "chuva máx.", none: "sem chuva" },
+        durationShort: (h, m) => h === 0 ? `${m} min` : `${h}h${String(m).padStart(2, "0")}`,
         credits: { forecast: "Previsão", routes: "Rotas", search: "Busca", mapData: "Dados do mapa" },
         locale: "pt-BR",
         routeAria: (from, to) => `Rota de ${from} até ${to}`,
@@ -168,7 +170,12 @@ function renderChips() {
     const t = i18n[currentLang];
     document.querySelectorAll('#when-chips .chip').forEach((chip) => {
         const key = chip.dataset.when;
-        chip.textContent = t.chips[key];
+        if (key === 'custom') {
+            chip.setAttribute('aria-label', t.chips.custom);
+            chip.title = t.chips.custom;
+        } else {
+            chip.textContent = t.chips[key];
+        }
         chip.setAttribute('aria-checked', String(key === whenChoice));
         chip.tabIndex = key === whenChoice ? 0 : -1;
     });
@@ -276,19 +283,25 @@ function renderStats(route, points) {
     const stats = [];
     if (route) {
         const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: route.distance_km < 10 ? 1 : 0 });
-        stats.push([`${km.format(route.distance_km)} km`, t.stats.distance]);
-        stats.push([formatDuration(route.duration_minutes), t.stats.duration]);
+        stats.push([km.format(route.distance_km), 'km', t.stats.distance]);
+        const total = Math.max(0, Math.round(route.duration_minutes));
+        stats.push([t.durationShort(Math.floor(total / 60), total % 60), '', t.stats.duration]);
     }
     const last = points.at(-1);
-    if (last?.arrival) stats.push([formatTime(last.arrival), t.stats.arrival]);
+    if (last?.arrival) stats.push([formatTime(last.arrival), '', t.stats.arrival]);
     const maxMm = Math.max(0, ...points.map((p) => p.precipitation_mm ?? 0));
     const mm = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 });
-    stats.push(maxMm > 0 ? [`${mm.format(maxMm)} mm/h`, t.stats.intensity] : ['0 mm', t.stats.none]);
+    stats.push(maxMm > 0 ? [mm.format(maxMm), 'mm/h', t.stats.intensity] : ['0', 'mm', t.stats.none]);
 
-    list.replaceChildren(...stats.map(([value, label]) => {
+    list.replaceChildren(...stats.map(([value, unit, label]) => {
         const li = document.createElement('li');
         const strong = document.createElement('strong');
         strong.textContent = value;
+        if (unit) {
+            const small = document.createElement('small');
+            small.textContent = unit;
+            strong.append(small);
+        }
         const span = document.createElement('span');
         span.textContent = label;
         li.append(strong, span);

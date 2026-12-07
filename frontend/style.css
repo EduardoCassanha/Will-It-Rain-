@@ -388,6 +388,17 @@ input {
     border-color: var(--line-strong);
 }
 
+.chip-icon {
+    display: grid;
+    place-items: center;
+    padding: 5px 10px;
+}
+
+.chip-icon svg {
+    width: 16px;
+    height: 16px;
+}
+
 .chip[aria-checked="true"] {
     background: var(--text);
     border-color: var(--text);
@@ -596,22 +607,26 @@ input {
     overflow-wrap: anywhere;
 }
 
+.verdict-card {
+    border: 1px solid color-mix(in srgb, var(--verdict) 30%, transparent);
+    border-radius: 18px;
+    background: linear-gradient(160deg,
+        color-mix(in srgb, var(--verdict) 16%, transparent),
+        color-mix(in srgb, var(--verdict) 3%, transparent) 70%);
+    overflow: hidden;
+}
+
 .verdict {
     display: grid;
-    grid-template-columns: 50px 1fr auto;
+    grid-template-columns: 48px 1fr auto;
     align-items: center;
     gap: 14px;
-    padding: 16px;
-    border: 1px solid color-mix(in srgb, var(--verdict) 32%, transparent);
-    border-radius: 18px;
-    background: linear-gradient(135deg,
-        color-mix(in srgb, var(--verdict) 17%, transparent),
-        color-mix(in srgb, var(--verdict) 3%, transparent));
+    padding: 16px 16px 14px;
 }
 
 .verdict-icon {
-    width: 50px;
-    height: 50px;
+    width: 48px;
+    height: 48px;
     color: var(--verdict);
     filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--verdict) 45%, transparent));
 }
@@ -623,7 +638,7 @@ input {
 
 .verdict-title {
     font-family: var(--font-display);
-    font-size: 1.5rem;
+    font-size: 1.32rem;
     font-weight: 700;
     line-height: 1.1;
     letter-spacing: -0.025em;
@@ -644,7 +659,7 @@ input {
 
 .verdict-pct {
     font-family: var(--font-display);
-    font-size: 2rem;
+    font-size: 1.85rem;
     font-weight: 800;
     line-height: 1;
     letter-spacing: -0.03em;
@@ -659,36 +674,54 @@ input {
     white-space: nowrap;
 }
 
+/* Trip facts as one strip along the bottom of the verdict card */
 .stats {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-    margin-top: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 12px 0 13px;
+    border-top: 1px solid color-mix(in srgb, var(--verdict) 18%, transparent);
+    background: rgba(5, 7, 12, 0.28);
     list-style: none;
 }
 
 .stats li {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
-    padding: 10px;
-    background: var(--raise);
-    border: 1px solid var(--line);
-    border-radius: 12px;
+    padding: 0 12px;
+}
+
+.stats li + li {
+    border-left: 1px solid var(--line);
 }
 
 .stats strong {
+    overflow: hidden;
     font-family: var(--font-display);
     font-size: 0.98rem;
     font-weight: 600;
+    letter-spacing: -0.01em;
     white-space: nowrap;
+    text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
 }
 
+.stats small {
+    margin-left: 3px;
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0;
+}
+
 .stats span {
+    overflow: hidden;
     color: var(--muted);
     font-size: 0.72rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .route-bar-wrap {
@@ -843,8 +876,12 @@ input {
 }
 
 @media (max-width: 420px) {
-    .stats {
-        grid-template-columns: repeat(2, 1fr);
+    .stats li {
+        padding: 0 9px;
+    }
+
+    .stats strong {
+        font-size: 0.9rem;
     }
 
     .verdict-title {

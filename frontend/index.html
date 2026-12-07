@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=34806cf4c7">
+  <link rel="stylesheet" href="style.css?v=6a2dc42076">
 </head>
 <body>
   <div class="stage">
@@ -126,6 +126,11 @@
       </div>
       <ul class="stats" id="route-stats"></ul>
       </div>
+      <div class="best-time" id="best-time" hidden>
+        <svg class="best-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <p class="best-text" id="best-time-text"></p>
+        <button type="button" class="best-btn" id="best-time-btn"></button>
+      </div>
       <div class="route-bar-wrap" id="route-bar-wrap" hidden>
         <div class="route-bar-ends">
           <span id="route-bar-start"></span>
@@ -150,6 +155,6 @@
 
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="route-view.js?v=b8027bb1d9"></script>
-  <script src="script.js?v=9e3392e0ea"></script>
+  <script src="script.js?v=f311ffdc91"></script>
 </body>
 </html>

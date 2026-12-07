@@ -54,7 +54,7 @@ Origin + Destination + Departure Time
 - **Place autocomplete** — suggestions while typing; destination suggestions favour places near the chosen origin
 - **Resolved route summary** — shows which places the addresses resolved to, plus distance and duration, so a wrong guess is obvious
 - **No blind guesses** — approximate geocoding matches that share few words with the query are rejected instead of used
-- **Web interface** — clean, minimal frontend with EN/PT-BR language toggle
+- **Web interface** — the route drawn on a full-screen map, coloured by chance of rain, with a trip bar, quick departure choices and an EN/PT-BR toggle
 - **Rate limiting** — 10 requests per minute per IP to protect external API quotas
 - **Input validation** — rejects empty, whitespace-only, or oversized inputs
 - **Automated tests** — pytest suite with mocked external API calls

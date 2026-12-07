@@ -58,11 +58,21 @@ const RouteView = (() => {
     let layer = null;
     let lines = [];
     let active = -1;
+    let drawToken = 0;
     const listeners = new Set();
+    const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    function ensureMap(container) {
+    // The map is the page's backdrop, so it exists before any search.
+    // `view` is [[lat, lon], zoom]; `offsetX` shifts it right of a side panel.
+    function init(container, view, offsetX = 0) {
         if (map) return map;
-        map = L.map(container, { zoomControl: true, scrollWheelZoom: false, attributionControl: true });
+        map = L.map(container, {
+            zoomControl: false,
+            scrollWheelZoom: window.matchMedia('(min-width: 900px)').matches,
+            attributionControl: true,
+            zoomSnap: 0.25,
+        });
+        L.control.zoom({ position: 'topright' }).addTo(map);
         // OSM's standard tiles need no key (CARTO's now do outside localhost);
         // style.css darkens them to match the page.
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -70,6 +80,8 @@ const RouteView = (() => {
             attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
         }).addTo(map);
         layer = L.layerGroup().addTo(map);
+        map.setView(view[0], view[1]);
+        if (offsetX) map.panBy([-offsetX / 2, 0], { animate: false });
         return map;
     }
 
@@ -92,20 +104,57 @@ const RouteView = (() => {
         listeners.forEach((fn) => fn(index));
     }
 
-    // Draws the route; returns the stretches so other views can reuse them.
-    function render(container, route, points) {
-        const geometry = route?.geometry ?? [];
-        const stretches = buildStretches(route, points);
-        container.hidden = geometry.length < 2;
-        if (container.hidden) return stretches;
-
-        ensureMap(container);
-        layer.clearLayers();
+    function clear() {
+        drawToken++;
+        layer?.clearLayers();
         lines = [];
         active = -1;
+    }
+
+    // Reveals the route from start to finish, each stretch taking its share of the time.
+    function animateDraw(token, extras, totalKm) {
+        if (token !== drawToken) return;
+        extras.forEach((el) => {
+            el.style.transition = 'opacity 400ms ease';
+            el.style.opacity = '';
+        });
+        const totalMs = 1100;
+        lines.forEach(({ line, stretch }) => {
+            const el = line.getElement();
+            if (!el) return;
+            const length = el.getTotalLength();
+            const delay = (stretch.fromKm / totalKm) * totalMs;
+            const duration = Math.max(60, ((stretch.toKm - stretch.fromKm) / totalKm) * totalMs);
+            el.style.strokeDasharray = `${length} ${length}`;
+            el.style.strokeDashoffset = String(length);
+            el.style.opacity = '';
+            el.getBoundingClientRect();  // commit the start state before transitioning
+            el.style.transition = `stroke-dashoffset ${duration}ms linear ${delay}ms`;
+            el.style.strokeDashoffset = '0';
+            setTimeout(() => {
+                if (token !== drawToken) return;
+                el.style.transition = '';
+                el.style.strokeDasharray = '';
+                el.style.strokeDashoffset = '';
+            }, delay + duration + 50);
+        });
+    }
+
+    // Draws the route; returns the stretches so other views can reuse them.
+    // `padding` is { topLeft: [x, y], bottomRight: [x, y] } around the fitted route.
+    function render(route, points, padding) {
+        const geometry = route?.geometry ?? [];
+        const stretches = buildStretches(route, points);
+        clear();
+        if (!map || geometry.length < 2) return stretches;
+
+        const token = drawToken;
+        const animate = !reducedMotion();
+        const extras = [];
 
         // Thin dark casing under the coloured stretches keeps them readable on any tile
-        L.polyline(geometry.map((g) => [g[0], g[1]]), { color: '#0b0b0b', weight: 10, opacity: 0.6 }).addTo(layer);
+        const casing = L.polyline(geometry.map((g) => [g[0], g[1]]), { color: '#05070c', weight: 11, opacity: 0.65 }).addTo(layer);
+        extras.push(casing.getElement());
 
         stretches.forEach((stretch, i) => {
             const line = L.polyline(sliceGeometry(geometry, stretch.fromKm, stretch.toKm), styleFor(stretch, false));
@@ -116,16 +165,37 @@ const RouteView = (() => {
         });
 
         const endpoint = (latlng, color) => L.circleMarker(latlng, {
-            radius: 7, color: '#0b0b0b', weight: 2, fillColor: color, fillOpacity: 1,
+            radius: 7, color: '#05070c', weight: 3, fillColor: color, fillOpacity: 1,
         }).addTo(layer);
-        endpoint([geometry[0][0], geometry[0][1]], '#f0f0f0');
-        endpoint([geometry.at(-1)[0], geometry.at(-1)[1]], '#60a5fa');
+        extras.push(endpoint([geometry[0][0], geometry[0][1]], '#eef2f8').getElement());
+        extras.push(endpoint([geometry.at(-1)[0], geometry.at(-1)[1]], '#7dd3fc').getElement());
 
-        // The card was hidden while loading: Leaflet must measure it again before fitting
-        requestAnimationFrame(() => {
-            map.invalidateSize();
-            map.fitBounds(L.latLngBounds(geometry.map((g) => [g[0], g[1]])), { padding: [24, 24] });
-        });
+        if (animate) {
+            extras.forEach((el) => { el.style.opacity = '0'; });
+            lines.forEach(({ line }) => { line.getElement().style.opacity = '0'; });
+        }
+
+        const bounds = L.latLngBounds(geometry.map((g) => [g[0], g[1]]));
+        const fit = {
+            paddingTopLeft: padding?.topLeft ?? [32, 32],
+            paddingBottomRight: padding?.bottomRight ?? [32, 32],
+        };
+        // The layout may have just changed: Leaflet must measure the container again
+        map.invalidateSize();
+        if (!animate) {
+            map.fitBounds(bounds, fit);
+            return stretches;
+        }
+
+        let started = false;
+        const start = () => {
+            if (started) return;
+            started = true;
+            animateDraw(token, extras, route.distance_km || stretches.at(-1)?.toKm || 1);
+        };
+        map.once('moveend', start);
+        setTimeout(start, 1400);  // moveend may not fire when the view does not change
+        map.flyToBounds(bounds, { ...fit, duration: 0.9 });
         return stretches;
     }
 
@@ -133,7 +203,9 @@ const RouteView = (() => {
         TIERS,
         tierFor,
         buildStretches,
+        init,
         render,
+        clear,
         highlight,
         onHighlight: (fn) => listeners.add(fn),
     };

@@ -51,6 +51,9 @@ Origin + Destination + Departure Time
 - **Dynamic route sampling** — number of points scales with distance (1 point per 20km, min 5, max 25)
 - **Efficient API usage** — fetches all weather data in a single Open-Meteo request
 - **Clear recommendation** — returns `"Take an umbrella!"` or `"You're good to go!"`
+- **Place autocomplete** — suggestions while typing; destination suggestions favour places near the chosen origin
+- **Resolved route summary** — shows which places the addresses resolved to, plus distance and duration, so a wrong guess is obvious
+- **No blind guesses** — approximate geocoding matches that share few words with the query are rejected instead of used
 - **Web interface** — clean, minimal frontend with EN/PT-BR language toggle
 - **Rate limiting** — 10 requests per minute per IP to protect external API quotas
 - **Input validation** — rejects empty, whitespace-only, or oversized inputs
@@ -108,7 +111,10 @@ cp .env.example .env
 ```env
 LOCATIONIQ_TOKEN=your_locationiq_token
 ORS_API_KEY=your_ors_api_key
-ALLOWED_ORIGINS=http://localhost:8000
+ALLOWED_ORIGINS=http://localhost:5500
+ALLOWED_HOSTS=localhost,127.0.0.1
+# Optional: country listed first in autocomplete (default br, empty to disable)
+AUTOCOMPLETE_PREFERRED_COUNTRY=br
 ```
 
 **Run the API:**
@@ -144,7 +150,7 @@ python -m pytest
 }
 ```
 
-`departure_time` is optional — if omitted, the current time is used.
+`departure_time` is optional — if omitted, the current time is used. `origin_coords` / `destination_coords` (`{"lat": ..., "lon": ...}`) are optional too: the frontend sends them when the user picks an autocomplete suggestion, so that exact place is used instead of geocoding the text again.
 
 **Response:**
 ```json
@@ -152,6 +158,12 @@ python -m pytest
   "origin": "Barueri, São Paulo",
   "destination": "Guarulhos, São Paulo",
   "departure_time": "2026-03-04T08:00",
+  "route": {
+    "origin": {"label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87},
+    "destination": {"label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
+    "distance_km": 43.2,
+    "duration_minutes": 35
+  },
   "will_rain": false,
   "max_precipitation_probability": 12,
   "recommendation": "You're good to go!",
@@ -159,13 +171,17 @@ python -m pytest
 }
 ```
 
+**`GET /autocomplete?q=Guarul&lat=-23.51&lon=-46.87&lang=pt`**
+
+Returns up to 6 suggestions (`label`, `detail`, `lat`, `lon`). `q` needs at least 3 characters; `lat`/`lon` (optional) bias results toward that point; `lang` is `en` or `pt`. Rate limited to 60 requests per minute per IP and cached in memory for 24h.
+
 ---
 
 ## APIs Used
 
 | Service | Purpose |
 |---|---|
-| [LocationIQ](https://locationiq.com/) | Geocoding — address to coordinates |
+| [LocationIQ](https://locationiq.com/) | Geocoding and autocomplete — address to coordinates |
 | [OpenRouteService](https://openrouteservice.org/) | Routing — path and duration |
 | [Open-Meteo](https://open-meteo.com/) | Weather forecast — precipitation per point |
 

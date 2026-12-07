@@ -57,3 +57,13 @@ def test_sample_by_distance_includes_ends_without_duplicates():
 def test_zero_length_route():
     points = _run(_ors([[0.0, 0.0], [0.0, 0.0]], duration_s=0, distance_m=0))
     assert [p["estimated_minutes"] for p in points] == [0, 0]
+
+
+def test_points_carry_road_distance_travelled():
+    coordinates = [[i * 0.1, 0.0] for i in range(11)]  # straight line, 0..1 degree
+    points = _run(_ors(coordinates, duration_s=3600, distance_m=150_000))  # road is longer than the line
+
+    assert points[0]["distance_km"] == 0
+    assert points[-1]["distance_km"] == pytest.approx(150)
+    distances = [p["distance_km"] for p in points]
+    assert distances == sorted(distances)

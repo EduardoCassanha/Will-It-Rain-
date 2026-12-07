@@ -106,7 +106,9 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
             points.append({
                 "lat": coord[1],
                 "lon": coord[0],
-                "estimated_minutes": round(estimated_minutes, 2)
+                "estimated_minutes": round(estimated_minutes, 2),
+                # Road distance travelled so far, scaled from ORS's total route distance
+                "distance_km": round(distance_km * progress, 2),
             })
 
         return points

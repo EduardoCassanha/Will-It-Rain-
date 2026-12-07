@@ -137,6 +137,8 @@ ALLOWED_HOSTS=localhost,127.0.0.1
 AUTOCOMPLETE_PREFERRED_COUNTRY=br
 # Optional: LocationIQ plan rate limit, used to space requests (default 2)
 LOCATIONIQ_REQUESTS_PER_SECOND=2
+# Optional: CIDRs allowed to set cf-connecting-ip (default: Cloudflare's published ranges)
+# TRUSTED_PROXY_CIDRS=
 ```
 
 **Run the API:**
@@ -163,6 +165,13 @@ python -m pytest
 ```
 
 The same suite runs on GitHub Actions for every push and pull request. External APIs are mocked, so no keys are needed.
+
+**Deploying (Render behind Cloudflare):**
+```bash
+uvicorn backend.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips "127.0.0.1,10.0.0.0/8"
+```
+
+Rate limits are per client IP, so the API must see the real one. A request reaches the app through Cloudflare, then Render's load balancer (`10.x`), then a local proxy (`127.0.0.1`). Trusting exactly those two internal hops makes `client.host` the Cloudflare edge, and the API then reads `cf-connecting-ip`, which it honours only from Cloudflare addresses. Never use `--forwarded-allow-ips "*"`: clients could then pick their own IP and skip the limit. With either internal hop missing from the list, every user would share one limit.
 
 ---
 

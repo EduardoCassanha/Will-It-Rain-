@@ -22,6 +22,7 @@ ENV = os.getenv("ENV", "development").lower()
 from backend.geocoding import GeocodingUnavailable, autocomplete, get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
+from backend.trusted_proxies import is_trusted_proxy
 from backend.weather import MAX_FORECAST_DAYS, get_route_forecast, is_within_forecast_horizon
 
 logging.basicConfig(
@@ -37,9 +38,13 @@ async def lifespan(app: FastAPI):
     logging.info("Global HTTP client closed.")
 
 def get_real_ip(request: Request) -> str:
-    forwarded_ip = request.headers.get("cf-connecting-ip")
-    if forwarded_ip:
-        return forwarded_ip
+    # cf-connecting-ip is client-controlled unless the request really came
+    # through Cloudflare, so only honour it when the direct peer is a trusted proxy
+    peer = request.client.host if request.client else None
+    if is_trusted_proxy(peer):
+        forwarded_ip = request.headers.get("cf-connecting-ip", "").strip()
+        if forwarded_ip:
+            return forwarded_ip
     return get_remote_address(request)
 
 limiter = Limiter(key_func=get_real_ip)

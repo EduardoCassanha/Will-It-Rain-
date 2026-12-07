@@ -14,6 +14,11 @@ from backend.http_client import http_client
 load_dotenv()
 logger = logging.getLogger(__name__)
 
+
+def _redact(text: str) -> str:
+    # Addresses are personal data: never log them, only their length
+    return f"<redacted len={len(text)}>"
+
 LIQ_TOKEN = os.getenv("LOCATIONIQ_TOKEN")
 LIQ_BASE_URL = "https://us1.locationiq.com/v1/search"
 LIQ_AUTOCOMPLETE_URL = "https://api.locationiq.com/v1/autocomplete"
@@ -143,7 +148,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
     }
 
     try:
-        logger.info(f"GEOCODING: Searching coordinates for {address}")
+        logger.info(f"GEOCODING: Searching coordinates for {_redact(address)}")
 
         response = None
         for attempt in range(2):
@@ -152,7 +157,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
             response = await http_client.get(LIQ_BASE_URL, params=params, headers=headers)
             if response.status_code != 429:
                 break
-            logger.warning(f"GEOCODING: Rate limit reached for LocationIQ | Query: {address}")
+            logger.warning(f"GEOCODING: Rate limit reached for LocationIQ | Query: {_redact(address)}")
             if attempt == 0:
                 await asyncio.sleep(RATE_LIMIT_RETRY_DELAY)
         else:
@@ -167,7 +172,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
         results = response.json()
 
         if not results:
-            logger.warning(f"GEOCODING: No results found for {address}")
+            logger.warning(f"GEOCODING: No results found for {_redact(address)}")
             return None
 
         location = results[0]
@@ -181,7 +186,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
             logger.warning("GEOCODING: Discarded weak approximate match")
             return None
 
-        logger.info(f"GEOCODING: Found location for {address}")
+        logger.info(f"GEOCODING: Found location for {_redact(address)}")
         return {
             "name": location["display_name"],
             "label": short_label(location),
@@ -189,7 +194,7 @@ async def get_coordinates(address: str) -> Optional[dict]:
             "lon": float(location["lon"])
         }
     except httpx.HTTPError as exc:
-        logger.error(f"GEOCODING: Request failed for adress: {address}")
+        logger.error(f"GEOCODING: Request failed for address: {_redact(address)}")
         raise GeocodingUnavailable("LocationIQ request failed") from exc
 
 class _TTLCache:

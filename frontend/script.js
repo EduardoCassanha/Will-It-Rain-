@@ -27,6 +27,7 @@ const i18n = {
         errWeatherUnavailable: "Weather data is unavailable right now. Please try again later.",
         errNetwork: "Could not reach the server. Check your connection and try again.",
         errGeneric: "Something went wrong. Please try again.",
+        errTooFarAhead: "Forecasts only cover the next 16 days. Pick an earlier departure.",
     },
     pt: {
         subtitle: "Veja se você precisa de guarda-chuva na sua viagem",
@@ -56,6 +57,7 @@ const i18n = {
         errWeatherUnavailable: "Dados do tempo indisponíveis no momento. Tente novamente mais tarde.",
         errNetwork: "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
         errGeneric: "Algo deu errado. Tente novamente.",
+        errTooFarAhead: "A previsão só cobre os próximos 16 dias. Escolha uma saída mais próxima.",
     }
 }
 
@@ -292,6 +294,7 @@ function toApiError(status, detail) {
     }
 
     if (status === 400 && /past/i.test(text)) return new ApiError('alertPast');
+    if (status === 400 && /too far ahead/i.test(text)) return new ApiError('errTooFarAhead');
     if (status === 422 && /route/i.test(text)) return new ApiError('errNoRoute');
     if (status === 422 && /weather/i.test(text)) return new ApiError('errWeatherUnavailable');
     if (status === 422) return new ApiError('errValidation');

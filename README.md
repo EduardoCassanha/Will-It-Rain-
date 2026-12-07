@@ -173,11 +173,14 @@ python -m pytest
   "route_weather": [
     {"lat": -23.5, "lon": -46.7, "distance_km": 21.6, "arrival": "2026-03-04T11:18Z",
      "time": "2026-03-04T11:00", "precipitation_probability": 12, "precipitation_mm": 0.0}
-  ]
+  ],
+  "best_departure": null
 }
 ```
 
 `route.geometry` is the simplified route shape (at most 500 `[lat, lon, km]` vertices, km = road distance from the origin) for drawing a map. Each `route_weather` point has its road distance, estimated pass time (`arrival`, UTC) and the matched forecast hour (`time`, UTC).
+
+`best_departure` suggests a nearby departure when it is clearly drier: whole hours from 3 h before to 7 h after the requested one (at least 5 minutes from now) are checked against the same forecast, and the one with the lowest worst-case chance along the route wins if it is at least 20 points lower and the trip reaches 30% or more. Otherwise it is `null`. Example: `{"departure_time": "2026-03-04T13:00Z", "max_precipitation_probability": 10, "offset_minutes": 180}`.
 
 **`GET /autocomplete?q=Guarul&lat=-23.51&lon=-46.87&lang=pt`**
 

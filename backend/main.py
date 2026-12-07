@@ -22,7 +22,7 @@ ENV = os.getenv("ENV", "development").lower()
 from backend.geocoding import GeocodingUnavailable, autocomplete, get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
-from backend.weather import MAX_FORECAST_DAYS, get_weather_for_points, is_within_forecast_horizon
+from backend.weather import MAX_FORECAST_DAYS, get_route_forecast, is_within_forecast_horizon
 
 logging.basicConfig(
     level=logging.INFO,
@@ -211,7 +211,8 @@ async def check_rain(request: Request, trip: TripRequest):
     if not is_within_forecast_horizon(departure, trip_minutes, now=now):
         raise HTTPException(status_code=400, detail=f"Arrival is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
-    weather = await get_weather_for_points(route_points, departure.isoformat())
+    forecast = await get_route_forecast(route_points, departure.isoformat(), now=now)
+    weather = forecast["weather"]
 
     if not weather:
         raise HTTPException(status_code=422, detail="Weather data unavailable.")
@@ -234,5 +235,7 @@ async def check_rain(request: Request, trip: TripRequest):
         "will_rain": will_rain,
         "max_precipitation_probability": max_prob,
         "recommendation": "Take an umbrella!" if will_rain else "You're good to go!",
-        "route_weather": weather
+        "route_weather": weather,
+        # A nearby departure with a clearly lower chance of rain, or null
+        "best_departure": forecast.get("best_departure"),
     }

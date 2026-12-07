@@ -591,6 +591,7 @@ input {
 .result.reveal > :nth-child(2) { animation-delay: 60ms; }
 .result.reveal > :nth-child(3) { animation-delay: 120ms; }
 .result.reveal > :nth-child(4) { animation-delay: 180ms; }
+.result.reveal > :nth-child(5) { animation-delay: 240ms; }
 
 @keyframes rise {
     from {
@@ -722,6 +723,51 @@ input {
     font-size: 0.72rem;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+.best-time {
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    padding: 10px 10px 10px 12px;
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    border-radius: 14px;
+    background: rgba(251, 191, 36, 0.07);
+}
+
+.best-icon {
+    width: 22px;
+    height: 22px;
+    color: #fbbf24;
+}
+
+.best-text {
+    font-size: 0.84rem;
+    line-height: 1.35;
+}
+
+.best-text strong {
+    color: #fde68a;
+    font-weight: 600;
+}
+
+.best-btn {
+    padding: 7px 12px;
+    border: none;
+    border-radius: 999px;
+    background: #fbbf24;
+    color: #1c1405;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.best-btn:hover {
+    background: #fcd34d;
 }
 
 .route-bar-wrap {

@@ -19,6 +19,10 @@ const i18n = {
         peakAt: (time) => `Peak around ${time}`,
         lowAll: "Low chance all the way",
         pctLabel: "max. chance",
+        bestTime: (shift, prob) => ({ lead: "Leave at ", rest: ` (${shift}) and the chance drops to ${prob}%.` }),
+        later: (d) => `${d} later`,
+        earlier: (d) => `${d} earlier`,
+        bestTimeBtn: "Use this time",
         stats: { distance: "distance", duration: "drive", arrival: "arrival", intensity: "peak rain", none: "no rain" },
         durationShort: (h, m) => h === 0 ? `${m} min` : `${h}h ${String(m).padStart(2, "0")}m`,
         credits: { forecast: "Forecast", routes: "Routes", search: "Search", mapData: "Map data" },
@@ -63,6 +67,10 @@ const i18n = {
         peakAt: (time) => `Pico por volta das ${time}`,
         lowAll: "Chance baixa no caminho todo",
         pctLabel: "chance máx.",
+        bestTime: (shift, prob) => ({ lead: "Saindo às ", rest: ` (${shift}), a chance cai para ${prob}%.` }),
+        later: (d) => `${d} depois`,
+        earlier: (d) => `${d} antes`,
+        bestTimeBtn: "Usar horário",
         stats: { distance: "distância", duration: "viagem", arrival: "chegada", intensity: "chuva máx.", none: "sem chuva" },
         durationShort: (h, m) => h === 0 ? `${m} min` : `${h}h${String(m).padStart(2, "0")}`,
         credits: { forecast: "Previsão", routes: "Rotas", search: "Busca", mapData: "Dados do mapa" },
@@ -261,6 +269,7 @@ function renderPanel(data, stretches) {
 
     renderRoutePlaces(data.route);
     renderStats(data.route, points);
+    renderBestTime(data.best_departure);
     renderRouteBar(stretches, data.route);
 }
 
@@ -307,6 +316,32 @@ function renderStats(route, points) {
         li.append(strong, span);
         return li;
     }));
+}
+
+// A nearby departure the API found clearly drier, with a one-tap re-check.
+function renderBestTime(best) {
+    const t = i18n[currentLang];
+    const box = document.getElementById('best-time');
+    box.hidden = !best;
+    if (!best) return;
+
+    const offset = best.offset_minutes ?? 0;
+    const minutes = Math.abs(offset);
+    // "~6 h later" reads better than "5 h 53 min later" for a whole-hour suggestion
+    const amount = minutes % 60 === 0 || minutes < 60 ? formatDuration(minutes) : `~${Math.round(minutes / 60)} h`;
+    const shift = (offset >= 0 ? t.later : t.earlier)(amount);
+    const { lead, rest } = t.bestTime(shift, best.max_precipitation_probability);
+    const time = document.createElement('strong');
+    time.textContent = formatTime(best.departure_time);
+    document.getElementById('best-time-text').replaceChildren(lead, time, rest);
+
+    const button = document.getElementById('best-time-btn');
+    button.textContent = t.bestTimeBtn;
+    button.onclick = () => {
+        chooseWhen('custom');
+        document.getElementById('departure_time').value = toLocalInputValue(parseUtc(best.departure_time));
+        document.getElementById('trip-form').requestSubmit();
+    };
 }
 
 let currentStretches = [];

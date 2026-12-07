@@ -29,6 +29,7 @@ const i18n = {
         errNetwork: "Could not reach the server. Check your connection and try again.",
         errGeneric: "Something went wrong. Please try again.",
         errTooFarAhead: "Forecasts only cover the next 16 days. Pick an earlier departure.",
+        errBusy: "The location service is busy. Try again in a few seconds.",
     },
     pt: {
         subtitle: "Veja se você precisa de guarda-chuva na sua viagem",
@@ -60,6 +61,7 @@ const i18n = {
         errNetwork: "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
         errGeneric: "Algo deu errado. Tente novamente.",
         errTooFarAhead: "A previsão só cobre os próximos 16 dias. Escolha uma saída mais próxima.",
+        errBusy: "O serviço de localização está ocupado. Tente de novo em alguns segundos.",
     }
 }
 
@@ -339,9 +341,14 @@ function setupAutocomplete(inputId, getNear) {
         } else if (e.key === 'Enter' && open && state.active >= 0) {
             e.preventDefault();
             choose(state.active);
-        } else if (e.key === 'Escape' && open) {
-            e.preventDefault();
-            close();
+        } else if (e.key === 'Escape') {
+            // Also drop a pending lookup: it would spend LocationIQ quota for nothing
+            clearTimeout(state.timer);
+            state.controller?.abort();
+            if (open) {
+                e.preventDefault();
+                close();
+            }
         }
     });
 
@@ -447,6 +454,7 @@ async function fetchWeather(origin, destination, departure, originCoords, destin
 // return `{"error": ...}` with no `detail` at all.
 function toApiError(status, detail) {
     if (status === 429) return new ApiError('errRateLimit');
+    if (status === 503 && /busy/i.test(typeof detail === 'string' ? detail : '')) return new ApiError('errBusy');
 
     if (Array.isArray(detail)) return new ApiError('errValidation');
 

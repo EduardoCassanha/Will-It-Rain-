@@ -7,7 +7,7 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 ORS_API_KEY = os.getenv("ORS_API_KEY")
-ORS_URL = "https://api.openrouteservice.org/v2/directions/driving-car"
+ORS_URL = "https://api.heigit.org/openrouteservice/v2/directions/driving-car"
 
 
 async def get_route(origin: dict, destination: dict) -> list[dict]:

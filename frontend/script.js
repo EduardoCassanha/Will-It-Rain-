@@ -15,6 +15,7 @@ const i18n = {
         good: "You're good to go!",
         maxProb: (prob) => `Max precipitation probability: ${prob}%`,
         around: (time) => ` around ${time}`,
+        credits: { forecast: "Forecast", routes: "Routes", search: "Search", mapData: "Map data" },
         locale: "en-US",
         routeAria: (from, to) => `Route from ${from} to ${to}`,
         mapAria: "Map of the route, coloured by chance of rain",
@@ -51,6 +52,7 @@ const i18n = {
         good: "Pode ir tranquilo!",
         maxProb: (prob) => `Probabilidade máxima de chuva: ${prob}%`,
         around: (time) => ` por volta das ${time}`,
+        credits: { forecast: "Previsão", routes: "Rotas", search: "Busca", mapData: "Dados do mapa" },
         locale: "pt-BR",
         routeAria: (from, to) => `Rota de ${from} até ${to}`,
         mapAria: "Mapa da rota, colorido pela chance de chuva",
@@ -91,6 +93,11 @@ function setLang(lang) {
   document.getElementById('origin').placeholder = t.originPlaceholder;
   document.getElementById('destination').placeholder = t.destinationPlaceholder;
   document.getElementById('btn').textContent = t.btn;
+
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'en';
+  for (const [key, label] of Object.entries(t.credits)) {
+      document.getElementById(`credit-${key}`).textContent = label;
+  }
 
   document.getElementById('lang-en').classList.toggle('active', lang === 'en');
   document.getElementById('lang-pt').classList.toggle('active', lang === 'pt');

@@ -7,6 +7,7 @@
     --accent: #60a5fa;
     --accent-hover: #3b82f6;
     --error: #f87171;
+    --rain: #60a5fa;
 }
 
 * {
@@ -128,6 +129,69 @@ button:disabled {
     text-align: center;
     color: var(--text-muted);
     font-size: 0.85rem;
+}
+
+.timeline {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+
+.timeline[hidden] {
+    display: none;
+}
+
+.timeline-title {
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 0.6rem;
+}
+
+.timeline-list {
+    list-style: none;
+    max-height: 14rem;
+    overflow-y: auto;
+}
+
+.timeline-row {
+    display: grid;
+    grid-template-columns: 3.5rem 1fr 2.75rem 3.5rem;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    padding: 0.2rem 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.timeline-row.rainy {
+    color: var(--text);
+}
+
+.timeline-bar {
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.timeline-fill {
+    display: block;
+    height: 100%;
+    background: var(--text-muted);
+    border-radius: 3px;
+}
+
+.timeline-row.rainy .timeline-fill {
+    background: var(--rain);
+}
+
+.timeline-prob,
+.timeline-mm {
+    text-align: right;
 }
 
 .error {

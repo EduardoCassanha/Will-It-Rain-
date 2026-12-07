@@ -15,6 +15,9 @@ const i18n = {
         good: "You're good to go!",
         maxProb: (prob) => `Max precipitation probability: ${prob}%`,
         around: (hour) => ` around ${hour}:00h`,
+        locale: "en-US",
+        timelineTitle: "Along the route",
+        timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
         errValidation: "Please check the origin and destination you entered.",
         errRateLimit: "Too many requests. Please wait a minute and try again.",
         errOriginNotFound: (place) => `Origin "${place}" not found.`,
@@ -41,6 +44,9 @@ const i18n = {
         good: "Pode ir tranquilo!",
         maxProb: (prob) => `Probabilidade máxima de chuva: ${prob}%`,
         around: (hour) => ` por volta das ${hour}h.`,
+        locale: "pt-BR",
+        timelineTitle: "Ao longo da rota",
+        timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
         errValidation: "Verifique a origem e o destino informados.",
         errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
         errOriginNotFound: (place) => `Origem "${place}" não encontrada.`,
@@ -107,12 +113,79 @@ function renderResult(data) {
         );
 
         if (maxPoint.precipitation_probability > 0) {
-            const hour = new Date(maxPoint.time + 'Z').getHours();
+            const hour = parseUtc(maxPoint.time).getHours();
             detailText += t.around(hour);
         }
     }
 
     document.getElementById('probability').textContent = detailText;
+    renderTimeline(data.route_weather || []);
+}
+
+// The API returns naive UTC timestamps (e.g. "2026-12-06T14:00").
+function parseUtc(time) {
+    return new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(time) ? time : time + 'Z');
+}
+
+// Several route points usually fall in the same forecast hour, so collapse
+// them into one row per hour, keeping the worst values for that hour.
+function groupByHour(points) {
+    const groups = [];
+    for (const p of points) {
+        const last = groups[groups.length - 1];
+        const prob = p.precipitation_probability ?? 0;
+        const mm = p.precipitation_mm ?? 0;
+        if (last && last.time === p.time) {
+            last.prob = Math.max(last.prob, prob);
+            last.mm = Math.max(last.mm, mm);
+        } else {
+            groups.push({ time: p.time, prob, mm });
+        }
+    }
+    return groups;
+}
+
+function renderTimeline(points) {
+    const t = i18n[currentLang];
+    const container = document.getElementById('timeline');
+    const list = document.getElementById('timeline-list');
+
+    document.getElementById('timeline-title').textContent = t.timelineTitle;
+    list.replaceChildren();
+    container.hidden = points.length === 0;
+
+    const timeFmt = new Intl.DateTimeFormat(t.locale, { hour: 'numeric', minute: '2-digit' });
+    const mmFmt = new Intl.NumberFormat(t.locale, { maximumFractionDigits: 1 });
+
+    for (const g of groupByHour(points)) {
+        const time = timeFmt.format(parseUtc(g.time));
+
+        const li = document.createElement('li');
+        li.className = 'timeline-row' + (g.prob >= 40 ? ' rainy' : '');
+        li.setAttribute('aria-label', t.timelineAria(time, g.prob));
+
+        const timeEl = document.createElement('span');
+        timeEl.className = 'timeline-time';
+        timeEl.textContent = time;
+
+        const bar = document.createElement('span');
+        bar.className = 'timeline-bar';
+        const fill = document.createElement('span');
+        fill.className = 'timeline-fill';
+        fill.style.width = `${Math.min(100, Math.max(0, g.prob))}%`;
+        bar.appendChild(fill);
+
+        const probEl = document.createElement('span');
+        probEl.className = 'timeline-prob';
+        probEl.textContent = `${g.prob}%`;
+
+        const mmEl = document.createElement('span');
+        mmEl.className = 'timeline-mm';
+        mmEl.textContent = g.mm > 0 ? `${mmFmt.format(g.mm)} mm` : '';
+
+        li.append(timeEl, bar, probEl, mmEl);
+        list.appendChild(li);
+    }
 }
 
 setLang(currentLang);

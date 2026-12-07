@@ -134,6 +134,14 @@ class TripRequest(BaseModel):
             return v.replace(tzinfo=timezone.utc)
         return v.astimezone(timezone.utc)
 
+def _place(location: dict) -> dict:
+    """What the API resolved an endpoint to, so users can spot a wrong guess."""
+    return {
+        "label": location.get("label") or location.get("name"),
+        "lat": location["lat"],
+        "lon": location["lon"],
+    }
+
 @app.get("/")
 async def root():
     return {"message": "Will It Rain API is on!"}
@@ -180,6 +188,12 @@ async def check_rain(request: Request, trip: TripRequest):
     return {
         "origin": trip.origin,
         "destination": trip.destination,
+        "route": {
+            "origin": _place(origin_coords),
+            "destination": _place(destination_coords),
+            "distance_km": round(route_points[-1].get("distance_km", 0), 1),
+            "duration_minutes": round(trip_minutes),
+        },
         "departure_time": departure,
         "will_rain": will_rain,
         "max_precipitation_probability": max_prob,

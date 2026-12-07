@@ -190,7 +190,11 @@ function renderTimeline(points) {
 
 setLang(currentLang);
 
-const API_URL = 'https://api-will-it-rain.cassanha.com/check-rain';
+// Use a local backend when the page itself is served locally (python -m http.server)
+const API_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
+    ? 'http://localhost:8000'
+    : 'https://api-will-it-rain.cassanha.com';
+const API_URL = `${API_BASE}/check-rain`;
 
 document.getElementById('btn').addEventListener('click', handleSubmit);
 

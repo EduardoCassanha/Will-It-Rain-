@@ -19,7 +19,7 @@ load_dotenv()
 
 ENV = os.getenv("ENV", "development").lower()
 
-from backend.geocoding import autocomplete, get_coordinates
+from backend.geocoding import GeocodingUnavailable, autocomplete, get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
 from backend.weather import MAX_FORECAST_DAYS, get_weather_for_points, is_within_forecast_horizon
@@ -188,10 +188,13 @@ async def check_rain(request: Request, trip: TripRequest):
     if not is_within_forecast_horizon(departure, now=now):
         raise HTTPException(status_code=400, detail=f"Departure is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
-    origin_coords, destination_coords = await asyncio.gather(
-        _resolve(trip.origin, trip.origin_coords),
-        _resolve(trip.destination, trip.destination_coords),
-    )
+    try:
+        origin_coords, destination_coords = await asyncio.gather(
+            _resolve(trip.origin, trip.origin_coords),
+            _resolve(trip.destination, trip.destination_coords),
+        )
+    except GeocodingUnavailable:
+        raise HTTPException(status_code=503, detail="Location service is busy. Try again in a few seconds.")
 
     if not origin_coords:
         raise HTTPException(status_code=404, detail=f"Origin '{trip.origin}' not found.")

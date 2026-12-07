@@ -84,7 +84,47 @@ def short_label(location: dict) -> str:
     return ", ".join(parts) or location.get("display_name", "")
 
 
+class GeocodingUnavailable(Exception):
+    """LocationIQ is rate limiting or unreachable: the place may exist, try again later."""
+
+
+class _Throttle:
+    """Spaces requests to LocationIQ across the whole app (free plan: 2 requests/second).
+
+    Callers reserve the next free slot and sleep until it, so concurrent requests queue
+    instead of bursting into 429s. A caller that would wait longer than max_wait gives up
+    without reserving, which lets optional work (autocomplete) yield to searches.
+    """
+
+    def __init__(self, interval: float):
+        self.interval = interval
+        self._next_slot = 0.0
+        self._lock = asyncio.Lock()
+
+    async def acquire(self, max_wait: float) -> bool:
+        async with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next_slot)
+            if slot - now > max_wait:
+                return False
+            self._next_slot = slot + self.interval
+        await asyncio.sleep(slot - now)
+        return True
+
+
+LIQ_REQUESTS_PER_SECOND = float(os.getenv("LOCATIONIQ_REQUESTS_PER_SECOND", "2"))
+_liq_throttle = _Throttle(interval=1 / LIQ_REQUESTS_PER_SECOND + 0.05)
+SEARCH_MAX_WAIT = 5.0
+AUTOCOMPLETE_MAX_WAIT = 0.8
+RATE_LIMIT_RETRY_DELAY = 1.0
+
+
 async def get_coordinates(address: str) -> Optional[dict]:
+    """Best match for an address, None when nothing matches.
+
+    Raises GeocodingUnavailable when LocationIQ is rate limiting or unreachable, so a busy
+    service is not reported to the user as "not found".
+    """
     if not LIQ_TOKEN:
         logger.error("GEOCODING: LOCATIONIQ_TOKEN missing in environment")
         return None
@@ -105,11 +145,18 @@ async def get_coordinates(address: str) -> Optional[dict]:
     try:
         logger.info(f"GEOCODING: Searching coordinates for {address}")
 
-        response = await http_client.get(LIQ_BASE_URL, params=params, headers=headers)
-
-        if response.status_code == 429:
+        response = None
+        for attempt in range(2):
+            if not await _liq_throttle.acquire(SEARCH_MAX_WAIT):
+                raise GeocodingUnavailable("LocationIQ queue is full")
+            response = await http_client.get(LIQ_BASE_URL, params=params, headers=headers)
+            if response.status_code != 429:
+                break
             logger.warning(f"GEOCODING: Rate limit reached for LocationIQ | Query: {address}")
-            return None
+            if attempt == 0:
+                await asyncio.sleep(RATE_LIMIT_RETRY_DELAY)
+        else:
+            raise GeocodingUnavailable("LocationIQ rate limit")
 
         # LocationIQ answers 404 "Unable to geocode" when nothing matches
         if response.status_code == 404:
@@ -141,9 +188,9 @@ async def get_coordinates(address: str) -> Optional[dict]:
             "lat": float(location["lat"]),
             "lon": float(location["lon"])
         }
-    except httpx.HTTPError:
+    except httpx.HTTPError as exc:
         logger.error(f"GEOCODING: Request failed for adress: {address}")
-        return None
+        raise GeocodingUnavailable("LocationIQ request failed") from exc
 
 class _TTLCache:
     """Tiny in-memory LRU cache with expiry; saves LocationIQ quota on repeated prefixes."""
@@ -188,6 +235,10 @@ def _suggestion(item: dict) -> dict:
 
 
 async def _autocomplete_request(params: dict) -> Optional[list]:
+    # Suggestions are optional: skip rather than delay searches waiting in the queue
+    if not await _liq_throttle.acquire(AUTOCOMPLETE_MAX_WAIT):
+        logger.info("AUTOCOMPLETE: Skipped, LocationIQ queue busy")
+        return None
     response = await http_client.get(LIQ_AUTOCOMPLETE_URL, params=params, headers={"User-Agent": USER_AGENT})
     if response.status_code == 404:  # "Unable to geocode": no suggestions
         return []

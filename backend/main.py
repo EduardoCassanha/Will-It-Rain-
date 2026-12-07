@@ -3,10 +3,10 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
@@ -19,7 +19,7 @@ load_dotenv()
 
 ENV = os.getenv("ENV", "development").lower()
 
-from backend.geocoding import get_coordinates
+from backend.geocoding import autocomplete, get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
 from backend.weather import MAX_FORECAST_DAYS, get_weather_for_points, is_within_forecast_horizon
@@ -145,6 +145,25 @@ def _place(location: dict) -> dict:
 @app.get("/")
 async def root():
     return {"message": "Will It Rain API is on!"}
+
+@app.get("/autocomplete")
+@limiter.limit("60/minute")
+async def autocomplete_places(
+    request: Request,
+    q: str = Query(..., min_length=3, max_length=200),
+    lat: Optional[float] = Query(None, ge=-90, le=90),
+    lon: Optional[float] = Query(None, ge=-180, le=180),
+    lang: Literal["en", "pt"] = "en",
+):
+    query = q.strip()
+    if len(query) < 3:
+        return {"suggestions": []}
+
+    near = (lat, lon) if lat is not None and lon is not None else None
+    suggestions = await autocomplete(query, near=near, lang=lang)
+    if suggestions is None:
+        raise HTTPException(status_code=503, detail="Autocomplete unavailable.")
+    return {"suggestions": suggestions}
 
 @app.post("/check-rain")
 @limiter.limit("10/minute")

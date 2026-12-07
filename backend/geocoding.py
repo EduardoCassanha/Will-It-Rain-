@@ -1,8 +1,11 @@
+import asyncio
 import os
 import re
+import time
 import httpx
 import logging
 import unicodedata
+from collections import OrderedDict
 from difflib import SequenceMatcher
 from typing import Optional
 from dotenv import load_dotenv
@@ -13,6 +16,16 @@ logger = logging.getLogger(__name__)
 
 LIQ_TOKEN = os.getenv("LOCATIONIQ_TOKEN")
 LIQ_BASE_URL = "https://us1.locationiq.com/v1/search"
+LIQ_AUTOCOMPLETE_URL = "https://api.locationiq.com/v1/autocomplete"
+USER_AGENT = "WillItRain/1.0 (https://github.com/EduardoCassanha/Will-It-Rain-)"
+
+AUTOCOMPLETE_LIMIT = 6
+NEARBY_RESULTS = 3
+NEARBY_BOX_DEGREES = 1.0  # roughly 110 km around the reference point
+# Country whose places are listed first when no reference point is known (empty to disable)
+PREFERRED_COUNTRY = os.getenv("AUTOCOMPLETE_PREFERRED_COUNTRY", "br").strip().lower()
+CACHE_TTL_SECONDS = 24 * 3600
+CACHE_MAX_ENTRIES = 1000
 
 # Generic words that say nothing about which place was meant
 STOPWORDS = {
@@ -64,7 +77,8 @@ def short_label(location: dict) -> str:
         None,
     )
     parts = []
-    for part in (place, locality, address.get("state")):
+    region = address.get("state") or address.get("country")
+    for part in (place, locality, region):
         if part and part not in parts:
             parts.append(part)
     return ", ".join(parts) or location.get("display_name", "")
@@ -130,3 +144,116 @@ async def get_coordinates(address: str) -> Optional[dict]:
     except httpx.HTTPError:
         logger.error(f"GEOCODING: Request failed for adress: {address}")
         return None
+
+class _TTLCache:
+    """Tiny in-memory LRU cache with expiry; saves LocationIQ quota on repeated prefixes."""
+
+    def __init__(self, max_entries: int, ttl: float):
+        self.max_entries = max_entries
+        self.ttl = ttl
+        self._data: OrderedDict = OrderedDict()
+
+    def get(self, key):
+        item = self._data.get(key)
+        if item is None:
+            return None
+        expires, value = item
+        if expires < time.monotonic():
+            del self._data[key]
+            return None
+        self._data.move_to_end(key)
+        return value
+
+    def set(self, key, value):
+        self._data[key] = (time.monotonic() + self.ttl, value)
+        self._data.move_to_end(key)
+        while len(self._data) > self.max_entries:
+            self._data.popitem(last=False)
+
+    def clear(self):
+        self._data.clear()
+
+
+_autocomplete_cache = _TTLCache(CACHE_MAX_ENTRIES, CACHE_TTL_SECONDS)
+
+
+def _suggestion(item: dict) -> dict:
+    label = short_label(item)
+    return {
+        "label": label,
+        "detail": item.get("display_address") or item.get("display_name", ""),
+        "lat": float(item["lat"]),
+        "lon": float(item["lon"]),
+    }
+
+
+async def _autocomplete_request(params: dict) -> Optional[list]:
+    response = await http_client.get(LIQ_AUTOCOMPLETE_URL, params=params, headers={"User-Agent": USER_AGENT})
+    if response.status_code == 404:  # "Unable to geocode": no suggestions
+        return []
+    if response.status_code == 429:
+        logger.warning("AUTOCOMPLETE: Rate limit reached for LocationIQ")
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+async def autocomplete(query: str, near: Optional[tuple[float, float]] = None, lang: str = "en") -> Optional[list[dict]]:
+    """Place suggestions for a partial query. None means the service is unavailable.
+
+    LocationIQ ignores a non-binding viewbox for autocomplete, so when a reference point is
+    known (e.g. the origin, while typing the destination) a second, bounded request finds
+    nearby places, which are listed first. Without one, places in PREFERRED_COUNTRY come
+    first. "Centro" then means a centre near you, while far-away places ("Lisboa") are
+    still offered.
+    """
+    if not LIQ_TOKEN:
+        logger.error("AUTOCOMPLETE: LOCATIONIQ_TOKEN missing in environment")
+        return None
+
+    near_key = (round(near[0], 1), round(near[1], 1)) if near else None
+    cache_key = (_normalize(query.strip()), near_key, lang)
+    cached = _autocomplete_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    base = {"key": LIQ_TOKEN, "q": query, "limit": AUTOCOMPLETE_LIMIT, "dedupe": 1, "accept-language": lang}
+    if near:
+        lat, lon = near
+        viewbox = f"{lon - NEARBY_BOX_DEGREES},{lat + NEARBY_BOX_DEGREES},{lon + NEARBY_BOX_DEGREES},{lat - NEARBY_BOX_DEGREES}"
+        preferred_params = {**base, "viewbox": viewbox, "bounded": 1}
+    elif PREFERRED_COUNTRY:
+        preferred_params = {**base, "countrycodes": PREFERRED_COUNTRY}
+    else:
+        preferred_params = None
+
+    requests = [_autocomplete_request(base)]
+    if preferred_params:
+        requests.append(_autocomplete_request(preferred_params))
+
+    try:
+        responses = await asyncio.gather(*requests)
+    except (httpx.HTTPError, ValueError):
+        logger.error("AUTOCOMPLETE: Request failed")
+        return None
+
+    general = responses[0]
+    preferred = responses[1] if preferred_params else []
+    if general is None and not preferred:
+        return None
+
+    suggestions, seen = [], set()
+    for item in (preferred or [])[:NEARBY_RESULTS] + (general or []):
+        try:
+            suggestion = _suggestion(item)
+        except (KeyError, ValueError):
+            continue
+        if suggestion["label"] in seen:
+            continue
+        seen.add(suggestion["label"])
+        suggestions.append(suggestion)
+        if len(suggestions) == AUTOCOMPLETE_LIMIT:
+            break
+
+    _autocomplete_cache.set(cache_key, suggestions)
+    return suggestions

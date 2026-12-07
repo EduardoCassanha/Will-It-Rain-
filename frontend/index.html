@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Will It Rain?</title>
   <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
-  <link rel="stylesheet" href="style.css?v=ab129b0bd9">
+  <link rel="stylesheet" href="style.css?v=d40f70d532">
 </head>
 <body>
   <div class="container">
@@ -51,15 +51,20 @@
       <div class="recommendation" id="recommendation"></div>
       <div class="probability" id="probability"></div>
       <div class="route-map" id="route-map" hidden></div>
-      <div class="timeline" id="timeline" hidden>
-        <h2 class="timeline-title" id="timeline-title">Along the route</h2>
-        <ol class="timeline-list" id="timeline-list"></ol>
+      <div class="route-bar-wrap" id="route-bar-wrap" hidden>
+        <div class="route-bar-ends">
+          <span id="route-bar-start"></span>
+          <span id="route-bar-end"></span>
+        </div>
+        <div class="route-bar" id="route-bar" role="group"></div>
+        <p class="route-detail" id="route-detail" aria-live="polite"></p>
+        <ul class="route-legend" id="route-legend"></ul>
       </div>
     </div>
   </div>
 
   <script src="vendor/leaflet-1.9.4/leaflet.js"></script>
   <script src="route-view.js?v=1308a39304"></script>
-  <script src="script.js?v=7ec78b4434"></script>
+  <script src="script.js?v=57e42db4ee"></script>
 </body>
 </html>

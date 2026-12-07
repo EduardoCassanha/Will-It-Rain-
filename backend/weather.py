@@ -88,6 +88,9 @@ async def get_weather_for_points(points: list, departure_time: str) -> list[dict
                 results.append({
                     "lat": point["lat"],
                     "lon": point["lon"],
+                    # Where and when the traveller is estimated to pass this point
+                    "distance_km": point.get("distance_km"),
+                    "arrival": arrival.strftime("%Y-%m-%dT%H:%MZ"),
                     "time": times[idx],
                     "precipitation_probability": prob_list[idx],
                     "precipitation_mm": precip_list[idx],

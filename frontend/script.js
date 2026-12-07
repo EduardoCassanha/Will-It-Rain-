@@ -18,6 +18,7 @@ const i18n = {
         locale: "en-US",
         timelineTitle: "Along the route",
         routeAria: (from, to) => `Route from ${from} to ${to}`,
+        mapAria: "Map of the route, coloured by chance of rain",
         timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
         errValidation: "Please check the origin and destination you entered.",
         errRateLimit: "Too many requests. Please wait a minute and try again.",
@@ -49,6 +50,7 @@ const i18n = {
         locale: "pt-BR",
         timelineTitle: "Ao longo da rota",
         routeAria: (from, to) => `Rota de ${from} até ${to}`,
+        mapAria: "Mapa da rota, colorido pela chance de chuva",
         timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
         errValidation: "Verifique a origem e o destino informados.",
         errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
@@ -124,6 +126,7 @@ function renderResult(data) {
 
     document.getElementById('probability').textContent = detailText;
     renderRouteSummary(data.route);
+    renderRouteMap(data.route, data.route_weather || []);
     renderTimeline(data.route_weather || []);
 }
 
@@ -144,6 +147,17 @@ function renderRouteSummary(route) {
     const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: route.distance_km < 10 ? 1 : 0 });
     document.getElementById('route-stats').textContent =
         `${km.format(route.distance_km)} km · ${formatDuration(route.duration_minutes)}`;
+}
+
+function renderRouteMap(route, points) {
+    const container = document.getElementById('route-map');
+    container.setAttribute('aria-label', i18n[currentLang].mapAria);
+    // Leaflet is vendored, but keep the rest of the result usable if it failed to load
+    if (typeof L === 'undefined') {
+        container.hidden = true;
+        return [];
+    }
+    return RouteView.render(container, route, points);
 }
 
 function formatDuration(minutes) {

@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
-ASSETS = ("style.css", "script.js")
+ASSETS = ("style.css", "route-view.js", "script.js")
 
 
 def asset_version(name: str) -> str:

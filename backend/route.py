@@ -2,6 +2,7 @@ import logging
 import math
 import os
 from bisect import bisect_left
+from typing import Optional
 from dotenv import load_dotenv
 from backend.http_client import http_client
 
@@ -46,10 +47,73 @@ def sample_by_distance(cumulative: list[float], num_points: int) -> list[int]:
     return indices
 
 
-async def get_route(origin: dict, destination: dict) -> list[dict]:
+MAX_GEOMETRY_POINTS = 500
+
+
+def _perpendicular_distance(point: list, start: list, end: list) -> float:
+    """Distance from point to segment start-end in degrees (equirectangular, fine at route scale)."""
+    scale = math.cos(math.radians((start[1] + end[1]) / 2))
+    px, py = (point[0] - start[0]) * scale, point[1] - start[1]
+    ex, ey = (end[0] - start[0]) * scale, end[1] - start[1]
+    length_sq = ex * ex + ey * ey
+    if length_sq == 0:
+        return math.hypot(px, py)
+    t = max(0.0, min(1.0, (px * ex + py * ey) / length_sq))
+    return math.hypot(px - t * ex, py - t * ey)
+
+
+def _douglas_peucker_importance(coordinates: list, indices: list[int]) -> dict[int, float]:
+    """One Douglas-Peucker pass with zero tolerance: how far each vertex sits from the
+    simplified line at the moment it is added. Higher means more important to the shape."""
+    importance = {}
+    stack = [(0, len(indices) - 1)]
+    while stack:
+        first, end = stack.pop()
+        max_dist, split = -1.0, None
+        for k in range(first + 1, end):
+            d = _perpendicular_distance(coordinates[indices[k]], coordinates[indices[first]], coordinates[indices[end]])
+            if d > max_dist:
+                max_dist, split = d, k
+        if split is not None:
+            importance[indices[split]] = max_dist
+            stack.extend([(first, split), (split, end)])
+    return importance
+
+
+MAX_DP_INPUT = 4000  # long routes are thinned by distance first to bound the work
+MIN_DETAIL_DEGREES = 0.00005  # about 5 m: anything closer to the line is noise
+
+
+def simplify_geometry(coordinates: list, cumulative: list[float], road_km: float,
+                      max_points: int = MAX_GEOMETRY_POINTS) -> list[list[float]]:
+    """Route shape for drawing: [lat, lon, road km travelled], at most max_points vertices.
+
+    Long routes have tens of thousands of coordinates. They are thinned evenly by distance,
+    then the vertices that matter most to the shape (Douglas-Peucker importance) are kept.
+    """
+    last = len(coordinates) - 1
+    pool = list(range(last + 1)) if last < MAX_DP_INPUT else sample_by_distance(cumulative, MAX_DP_INPUT)
+    importance = _douglas_peucker_importance(coordinates, pool) if len(pool) > 2 else {}
+
+    detail = sorted(
+        (i for i, d in importance.items() if d > MIN_DETAIL_DEGREES),
+        key=lambda i: importance[i], reverse=True,
+    )[:max(0, max_points - 2)]
+    indices = sorted({pool[0], pool[-1], *detail})
+
+    total = cumulative[-1]
+
+    def km_at(i: int) -> float:
+        return road_km * cumulative[i] / total if total > 0 else 0.0
+
+    return [[round(coordinates[i][1], 5), round(coordinates[i][0], 5), round(km_at(i), 2)] for i in indices]
+
+
+async def get_route(origin: dict, destination: dict) -> Optional[dict]:
+    """Sampled forecast points plus the simplified route shape, or None when no route exists."""
     if not ORS_API_KEY:
         logger.error("ROUTE: ORS_API_KEY missing in .env")
-        return []
+        return None
 
     headers = {
         "Authorization": ORS_API_KEY,
@@ -67,14 +131,14 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
         response = await http_client.get(ORS_URL, headers=headers, params=params)
 
         if response.status_code != 200:
-            return []
+            return None
 
         data = response.json()
 
         features = data.get("features")
         if not features:
             logger.warning(f"ROUTE: No route found between {origin['name']} and {destination['name']}")
-            return []
+            return None
         feature = features[0]
 
         geometry = feature.get("geometry", {})
@@ -85,7 +149,7 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
 
         if not coordinates or not summary:
             logger.warning(f"ROUTE: Incomplete data (coords/summary) for route to {destination['name']}")
-            return []
+            return None
 
         duration_seconds = summary.get("duration", 0)
         distance_km = summary.get("distance", 0) / 1000
@@ -111,7 +175,10 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
                 "distance_km": round(distance_km * progress, 2),
             })
 
-        return points
+        return {
+            "points": points,
+            "geometry": simplify_geometry(coordinates, cumulative, distance_km),
+        }
     except Exception:
         logger.error(f"ROUTE: Error fetching route")
-        return []
+        return None

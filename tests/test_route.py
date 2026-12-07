@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.route import cumulative_distances, get_route, haversine_km, sample_by_distance
+from backend.route import cumulative_distances, get_route, haversine_km, sample_by_distance, simplify_geometry
 
 ORIGIN = {"name": "A", "lat": 0.0, "lon": 0.0}
 DESTINATION = {"name": "B", "lat": 0.0, "lon": 1.0}
@@ -21,7 +21,8 @@ def _run(payload):
     response.json.return_value = payload
     with patch("backend.route.ORS_API_KEY", "test-key"), \
             patch("backend.route.http_client.get", new_callable=AsyncMock, return_value=response):
-        return asyncio.run(get_route(ORIGIN, DESTINATION))
+        route = asyncio.run(get_route(ORIGIN, DESTINATION))
+        return route["points"]
 
 
 def test_haversine_one_degree_at_equator():
@@ -67,3 +68,44 @@ def test_points_carry_road_distance_travelled():
     assert points[-1]["distance_km"] == pytest.approx(150)
     distances = [p["distance_km"] for p in points]
     assert distances == sorted(distances)
+
+
+def _route(payload):
+    response = MagicMock(status_code=200)
+    response.json.return_value = payload
+    with patch("backend.route.ORS_API_KEY", "test-key"),             patch("backend.route.http_client.get", new_callable=AsyncMock, return_value=response):
+        return asyncio.run(get_route(ORIGIN, DESTINATION))
+
+
+def test_route_includes_geometry_with_road_distance():
+    coordinates = [[i * 0.1, 0.0] for i in range(11)]
+    route = _route(_ors(coordinates, duration_s=3600, distance_m=150_000))
+    geometry = route["geometry"]
+
+    assert geometry[0] == [0.0, 0.0, 0.0]
+    assert geometry[-1] == [0.0, 1.0, 150.0]  # [lat, lon, km]
+
+
+def test_straight_line_collapses_to_its_ends():
+    coordinates = [[i * 0.01, 0.0] for i in range(101)]
+    geometry = simplify_geometry(coordinates, cumulative_distances(coordinates), road_km=111)
+    assert [g[:2] for g in geometry] == [[0.0, 0.0], [0.0, 1.0]]
+
+
+def test_corners_are_kept():
+    coordinates = [[0.0, 0.0], [0.5, 0.0], [1.0, 0.0], [1.0, 0.5], [1.0, 1.0]]
+    geometry = simplify_geometry(coordinates, cumulative_distances(coordinates), road_km=222)
+    assert [g[:2] for g in geometry] == [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
+
+
+def test_long_route_is_capped_at_max_points():
+    # A zigzag that cannot collapse (worst case for Douglas-Peucker)
+    coordinates = [[i * 0.001, 0.01 * (i % 2)] for i in range(1500)]
+    geometry = simplify_geometry(coordinates, cumulative_distances(coordinates), road_km=600, max_points=300)
+    assert 2 <= len(geometry) <= 300
+    assert geometry[0][2] == 0 and geometry[-1][2] == 600
+    assert [g[2] for g in geometry] == sorted(g[2] for g in geometry)
+
+
+def test_no_route_returns_none():
+    assert _route({"features": []}) is None

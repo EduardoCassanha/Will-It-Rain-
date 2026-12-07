@@ -10,7 +10,7 @@ client = TestClient(app)
 @patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
 def test_check_rain_success(mock_weather, mock_route, mock_coords):
     mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
-    mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
+    mock_route.return_value = {"points": [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}], "geometry": []}
     future_time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
     mock_weather.return_value = [{"precipitation_probability": 20, "precipitation_mm": 0, "lat": -23.55, "lon": -46.63, "time": future_time}]
 
@@ -52,7 +52,7 @@ def test_unknown_route_stays_neutral():
 @patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
 def test_check_rain_departure_time_normalized_to_utc(mock_weather, mock_route, mock_coords):
     mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
-    mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
+    mock_route.return_value = {"points": [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}], "geometry": []}
     mock_weather.return_value = [{"precipitation_probability": 20}]
     day = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%d")
 
@@ -70,7 +70,7 @@ def test_check_rain_departure_time_normalized_to_utc(mock_weather, mock_route, m
 @patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
 def test_check_rain_handles_null_precipitation(mock_weather, mock_route, mock_coords):
     mock_coords.return_value = {"name": "São Paulo", "lat": -23.55, "lon": -46.63}
-    mock_route.return_value = [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}]
+    mock_route.return_value = {"points": [{"lat": -23.55, "lon": -46.63, "estimated_minutes": 0}], "geometry": []}
     mock_weather.return_value = [{"precipitation_probability": None}, {"precipitation_probability": 55}]
 
     response = client.post("/check-rain", json={"origin": "A", "destination": "B"})
@@ -87,10 +87,10 @@ def test_check_rain_returns_resolved_route_summary(mock_weather, mock_route, moc
         {"name": "Barueri, São Paulo, Brazil", "label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87},
         {"name": "Guarulhos, São Paulo, Brazil", "label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
     ]
-    mock_route.return_value = [
+    mock_route.return_value = {"points": [
         {"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0},
         {"lat": -23.46, "lon": -46.53, "estimated_minutes": 47.6, "distance_km": 52.34},
-    ]
+    ], "geometry": []}
     mock_weather.return_value = [{"precipitation_probability": 10}]
 
     response = client.post("/check-rain", json={"origin": "Barueri", "destination": "Guarulhos"})
@@ -100,6 +100,7 @@ def test_check_rain_returns_resolved_route_summary(mock_weather, mock_route, moc
         "destination": {"label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
         "distance_km": 52.3,
         "duration_minutes": 48,
+        "geometry": [],
     }
 
 
@@ -108,7 +109,7 @@ def test_check_rain_returns_resolved_route_summary(mock_weather, mock_route, moc
 @patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
 def test_check_rain_uses_preselected_coordinates(mock_weather, mock_route, mock_coords):
     mock_coords.return_value = {"name": "Guarulhos, São Paulo, Brazil", "label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53}
-    mock_route.return_value = [{"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0}]
+    mock_route.return_value = {"points": [{"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0}], "geometry": []}
     mock_weather.return_value = [{"precipitation_probability": 10}]
 
     response = client.post("/check-rain", json={

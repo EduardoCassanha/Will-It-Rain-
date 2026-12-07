@@ -198,7 +198,8 @@ async def check_rain(request: Request, trip: TripRequest):
     if not destination_coords:
         raise HTTPException(status_code=404, detail=f"Destination '{trip.destination}' not found.")
 
-    route_points = await get_route(origin_coords, destination_coords)
+    route = await get_route(origin_coords, destination_coords)
+    route_points = route["points"] if route else []
 
     if not route_points:
         raise HTTPException(status_code=422, detail="No ground route found between these locations.")
@@ -224,6 +225,7 @@ async def check_rain(request: Request, trip: TripRequest):
             "destination": _place(destination_coords),
             "distance_km": round(route_points[-1].get("distance_km", 0), 1),
             "duration_minutes": round(trip_minutes),
+            "geometry": route.get("geometry", []),
         },
         "departure_time": departure,
         "will_rain": will_rain,

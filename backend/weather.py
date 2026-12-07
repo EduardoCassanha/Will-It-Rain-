@@ -175,7 +175,8 @@ async def get_route_forecast(points: list, departure_time: datetime | str, sugge
         forecasts = [_parse_forecast(entry) for entry in data]
         for i, forecast in enumerate(forecasts):
             if forecast is None and i < len(points):
-                logger.warning(f"WEATHER: Incomplete data for point {i} ({points[i]['lat']}, {points[i]['lon']})")
+                # Coordinates are personal data (where someone is going): log the index only
+                logger.warning(f"WEATHER: Incomplete data for point {i} of {len(points)}")
 
         weather = _evaluate(points, forecasts, departure)
         best = best_departure(points, forecasts, departure, weather, candidates) if weather else None

@@ -26,7 +26,7 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
     }
 
     try:
-        logger.info(f"ROUTE: Fetching route from {origin['name']} to {destination['name']}")
+        logger.info("ROUTE: Fetching route")
 
         response = await http_client.get(ORS_URL, headers=headers, params=params)
 
@@ -37,7 +37,7 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
 
         features = data.get("features")
         if not features:
-            logger.warning(f"ROUTE: No route found between {origin['name']} and {destination['name']}")
+            logger.warning("ROUTE: No route found")
             return []
         feature = features[0]
 
@@ -48,7 +48,7 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
         summary = properties.get("summary", {})
 
         if not coordinates or not summary:
-            logger.warning(f"ROUTE: Incomplete data (coords/summary) for route to {destination['name']}")
+            logger.warning("ROUTE: Incomplete data (coords/summary) in route response")
             return []
 
         duration_seconds = summary.get("duration", 0)
@@ -80,5 +80,5 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
 
         return points
     except Exception:
-        logger.error(f"ROUTE: Error fetching route")
+        logger.error("ROUTE: Error fetching route")
         return []

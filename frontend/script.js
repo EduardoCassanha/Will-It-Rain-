@@ -17,6 +17,7 @@ const i18n = {
         around: (hour) => ` around ${hour}:00h`,
         locale: "en-US",
         timelineTitle: "Along the route",
+        routeAria: (from, to) => `Route from ${from} to ${to}`,
         timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
         errValidation: "Please check the origin and destination you entered.",
         errRateLimit: "Too many requests. Please wait a minute and try again.",
@@ -27,6 +28,7 @@ const i18n = {
         errWeatherUnavailable: "Weather data is unavailable right now. Please try again later.",
         errNetwork: "Could not reach the server. Check your connection and try again.",
         errGeneric: "Something went wrong. Please try again.",
+        errTooFarAhead: "Forecasts only cover the next 16 days. Pick an earlier departure.",
     },
     pt: {
         subtitle: "Veja se você precisa de guarda-chuva na sua viagem",
@@ -46,6 +48,7 @@ const i18n = {
         around: (hour) => ` por volta das ${hour}h.`,
         locale: "pt-BR",
         timelineTitle: "Ao longo da rota",
+        routeAria: (from, to) => `Rota de ${from} até ${to}`,
         timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
         errValidation: "Verifique a origem e o destino informados.",
         errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
@@ -56,6 +59,7 @@ const i18n = {
         errWeatherUnavailable: "Dados do tempo indisponíveis no momento. Tente novamente mais tarde.",
         errNetwork: "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.",
         errGeneric: "Algo deu errado. Tente novamente.",
+        errTooFarAhead: "A previsão só cobre os próximos 16 dias. Escolha uma saída mais próxima.",
     }
 }
 
@@ -119,7 +123,35 @@ function renderResult(data) {
     }
 
     document.getElementById('probability').textContent = detailText;
+    renderRouteSummary(data.route);
     renderTimeline(data.route_weather || []);
+}
+
+// Shows where the API actually resolved each endpoint, so a wrong guess
+// ("Centro" in another state) is obvious before trusting the forecast.
+function renderRouteSummary(route) {
+    const t = i18n[currentLang];
+    const container = document.getElementById('route-summary');
+    container.hidden = !route;
+    if (!route) return;
+
+    const from = route.origin.label;
+    const to = route.destination.label;
+    const places = document.getElementById('route-places');
+    places.textContent = `${from} → ${to}`;
+    places.setAttribute('aria-label', t.routeAria(from, to));
+
+    const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: route.distance_km < 10 ? 1 : 0 });
+    document.getElementById('route-stats').textContent =
+        `${km.format(route.distance_km)} km · ${formatDuration(route.duration_minutes)}`;
+}
+
+function formatDuration(minutes) {
+    const total = Math.max(0, Math.round(minutes));
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (h === 0) return `${m} min`;
+    return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 // The API returns naive UTC timestamps (e.g. "2026-12-06T14:00").
@@ -190,7 +222,145 @@ function renderTimeline(points) {
 
 setLang(currentLang);
 
-const API_URL = 'https://api-will-it-rain.cassanha.com/check-rain';
+// Use a local backend when the page itself is served locally (python -m http.server)
+const API_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
+    ? 'http://localhost:8000'
+    : 'https://api-will-it-rain.cassanha.com';
+const API_URL = `${API_BASE}/check-rain`;
+const AUTOCOMPLETE_URL = `${API_BASE}/autocomplete`;
+
+// Place suggestions while typing (ARIA combobox). Picking one stores its
+// coordinates, so /check-rain uses exactly that place instead of guessing.
+function setupAutocomplete(inputId, getNear) {
+    const input = document.getElementById(inputId);
+    const list = document.getElementById(`${inputId}-list`);
+    const state = { selected: null, items: [], active: -1, timer: null, controller: null };
+
+    function close() {
+        list.hidden = true;
+        list.replaceChildren();
+        state.items = [];
+        state.active = -1;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+
+    function highlight(index) {
+        state.active = index;
+        [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === index)));
+        if (index >= 0) {
+            input.setAttribute('aria-activedescendant', list.children[index].id);
+            list.children[index].scrollIntoView({ block: 'nearest' });
+        } else {
+            input.removeAttribute('aria-activedescendant');
+        }
+    }
+
+    function choose(index) {
+        const s = state.items[index];
+        if (!s) return;
+        state.selected = s;
+        input.value = s.label;
+        close();
+    }
+
+    function render(suggestions) {
+        state.items = suggestions;
+        list.replaceChildren();
+        if (suggestions.length === 0 || document.activeElement !== input) {
+            close();
+            return;
+        }
+        suggestions.forEach((s, i) => {
+            const li = document.createElement('li');
+            li.id = `${inputId}-option-${i}`;
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', 'false');
+
+            const label = document.createElement('span');
+            label.className = 'suggestion-label';
+            label.textContent = s.label;
+            const detail = document.createElement('span');
+            detail.className = 'suggestion-detail';
+            detail.textContent = s.detail;
+
+            li.append(label, detail);
+            // mousedown (not click) fires before the input loses focus
+            li.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                choose(i);
+            });
+            list.appendChild(li);
+        });
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        highlight(-1);
+    }
+
+    async function fetchSuggestions(query) {
+        state.controller?.abort();
+        state.controller = new AbortController();
+
+        const params = new URLSearchParams({ q: query, lang: currentLang });
+        const near = getNear?.();
+        if (near) {
+            params.set('lat', near.lat.toFixed(4));
+            params.set('lon', near.lon.toFixed(4));
+        }
+        try {
+            const response = await fetch(`${AUTOCOMPLETE_URL}?${params}`, { signal: state.controller.signal });
+            if (!response.ok) return close();  // suggestions are optional: fail quietly
+            const data = await response.json();
+            if (input.value.trim() === query) render(data.suggestions || []);
+        } catch (e) {
+            if (e.name !== 'AbortError') close();
+        }
+    }
+
+    input.addEventListener('input', () => {
+        state.selected = null;  // typed text no longer matches the chosen place
+        clearTimeout(state.timer);
+        const query = input.value.trim();
+        if (query.length < 3) {
+            state.controller?.abort();
+            return close();
+        }
+        state.timer = setTimeout(() => fetchSuggestions(query), 300);
+    });
+
+    input.addEventListener('keydown', (e) => {
+        const open = !list.hidden && state.items.length > 0;
+        if (e.key === 'ArrowDown' && open) {
+            e.preventDefault();
+            highlight((state.active + 1) % state.items.length);
+        } else if (e.key === 'ArrowUp' && open) {
+            e.preventDefault();
+            highlight(state.active <= 0 ? state.items.length - 1 : state.active - 1);
+        } else if (e.key === 'Enter' && open && state.active >= 0) {
+            e.preventDefault();
+            choose(state.active);
+        } else if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            close();
+        }
+    });
+
+    input.addEventListener('blur', () => {
+        clearTimeout(state.timer);
+        close();
+    });
+
+    return {
+        // Coordinates only while the field still shows the chosen suggestion
+        coords() {
+            const s = state.selected;
+            return s && input.value.trim() === s.label ? { lat: s.lat, lon: s.lon } : null;
+        },
+    };
+}
+
+const originAutocomplete = setupAutocomplete('origin');
+const destinationAutocomplete = setupAutocomplete('destination', () => originAutocomplete.coords());
 
 document.getElementById('btn').addEventListener('click', handleSubmit);
 
@@ -227,7 +397,8 @@ async function handleSubmit() {
     lastError = null;
 
     try {
-        const data = await fetchWeather(origin, destination, departure);
+        const data = await fetchWeather(origin, destination, departure,
+            originAutocomplete.coords(), destinationAutocomplete.coords());
         lastData = data;
 
         renderResult(data);
@@ -243,8 +414,10 @@ async function handleSubmit() {
     }
 }
 
-async function fetchWeather(origin, destination, departure) {
+async function fetchWeather(origin, destination, departure, originCoords, destinationCoords) {
     const body = { origin, destination };
+    if (originCoords) body.origin_coords = originCoords;
+    if (destinationCoords) body.destination_coords = destinationCoords;
     if (departure) {
         const localDate = new Date(departure);
         body.departure_time = localDate.toISOString();
@@ -288,6 +461,7 @@ function toApiError(status, detail) {
     }
 
     if (status === 400 && /past/i.test(text)) return new ApiError('alertPast');
+    if (status === 400 && /too far ahead/i.test(text)) return new ApiError('errTooFarAhead');
     if (status === 422 && /route/i.test(text)) return new ApiError('errNoRoute');
     if (status === 422 && /weather/i.test(text)) return new ApiError('errWeatherUnavailable');
     if (status === 422) return new ApiError('errValidation');

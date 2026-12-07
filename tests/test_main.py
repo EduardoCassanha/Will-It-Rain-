@@ -77,3 +77,51 @@ def test_check_rain_handles_null_precipitation(mock_weather, mock_route, mock_co
     assert response.status_code == 200
     assert response.json()["max_precipitation_probability"] == 55
     assert response.json()["will_rain"] is True
+
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+@patch("backend.main.get_route", new_callable=AsyncMock)
+@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+def test_check_rain_returns_resolved_route_summary(mock_weather, mock_route, mock_coords):
+    mock_coords.side_effect = [
+        {"name": "Barueri, São Paulo, Brazil", "label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87},
+        {"name": "Guarulhos, São Paulo, Brazil", "label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
+    ]
+    mock_route.return_value = [
+        {"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0},
+        {"lat": -23.46, "lon": -46.53, "estimated_minutes": 47.6, "distance_km": 52.34},
+    ]
+    mock_weather.return_value = [{"precipitation_probability": 10}]
+
+    response = client.post("/check-rain", json={"origin": "Barueri", "destination": "Guarulhos"})
+    assert response.status_code == 200
+    assert response.json()["route"] == {
+        "origin": {"label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87},
+        "destination": {"label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
+        "distance_km": 52.3,
+        "duration_minutes": 48,
+    }
+
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+@patch("backend.main.get_route", new_callable=AsyncMock)
+@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+def test_check_rain_uses_preselected_coordinates(mock_weather, mock_route, mock_coords):
+    mock_coords.return_value = {"name": "Guarulhos, São Paulo, Brazil", "label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53}
+    mock_route.return_value = [{"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0}]
+    mock_weather.return_value = [{"precipitation_probability": 10}]
+
+    response = client.post("/check-rain", json={
+        "origin": "Barueri, São Paulo", "origin_coords": {"lat": -23.51, "lon": -46.87},
+        "destination": "Guarulhos",
+    })
+    assert response.status_code == 200
+    mock_coords.assert_awaited_once_with("Guarulhos")  # origin was not geocoded again
+    assert response.json()["route"]["origin"] == {"label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87}
+
+
+def test_check_rain_rejects_invalid_coordinates():
+    response = client.post("/check-rain", json={
+        "origin": "A", "origin_coords": {"lat": 120, "lon": 0}, "destination": "B",
+    })
+    assert response.status_code == 422

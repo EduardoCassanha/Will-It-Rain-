@@ -3,13 +3,13 @@ import os
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -19,7 +19,7 @@ load_dotenv()
 
 ENV = os.getenv("ENV", "development").lower()
 
-from backend.geocoding import get_coordinates
+from backend.geocoding import autocomplete, get_coordinates
 from backend.http_client import http_client
 from backend.route import get_route
 from backend.weather import MAX_FORECAST_DAYS, get_weather_for_points, is_within_forecast_horizon
@@ -109,10 +109,17 @@ app.add_middleware(
     allowed_hosts=allowed_hosts,
 )
 
+class Coordinates(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
 class TripRequest(BaseModel):
     origin: str
     destination: str
     departure_time: Optional[datetime] = None
+    # Set when the user picked an autocomplete suggestion: skips geocoding the text again
+    origin_coords: Optional[Coordinates] = None
+    destination_coords: Optional[Coordinates] = None
 
     @field_validator('origin', 'destination')
     @classmethod
@@ -134,9 +141,41 @@ class TripRequest(BaseModel):
             return v.replace(tzinfo=timezone.utc)
         return v.astimezone(timezone.utc)
 
+async def _resolve(text: str, coords: Optional[Coordinates]) -> Optional[dict]:
+    if coords is not None:
+        return {"name": text, "label": text, "lat": coords.lat, "lon": coords.lon}
+    return await get_coordinates(text)
+
+def _place(location: dict) -> dict:
+    """What the API resolved an endpoint to, so users can spot a wrong guess."""
+    return {
+        "label": location.get("label") or location.get("name"),
+        "lat": location["lat"],
+        "lon": location["lon"],
+    }
+
 @app.get("/")
 async def root():
     return {"message": "Will It Rain API is on!"}
+
+@app.get("/autocomplete")
+@limiter.limit("60/minute")
+async def autocomplete_places(
+    request: Request,
+    q: str = Query(..., min_length=3, max_length=200),
+    lat: Optional[float] = Query(None, ge=-90, le=90),
+    lon: Optional[float] = Query(None, ge=-180, le=180),
+    lang: Literal["en", "pt"] = "en",
+):
+    query = q.strip()
+    if len(query) < 3:
+        return {"suggestions": []}
+
+    near = (lat, lon) if lat is not None and lon is not None else None
+    suggestions = await autocomplete(query, near=near, lang=lang)
+    if suggestions is None:
+        raise HTTPException(status_code=503, detail="Autocomplete unavailable.")
+    return {"suggestions": suggestions}
 
 @app.post("/check-rain")
 @limiter.limit("10/minute")
@@ -150,8 +189,8 @@ async def check_rain(request: Request, trip: TripRequest):
         raise HTTPException(status_code=400, detail=f"Departure is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
     origin_coords, destination_coords = await asyncio.gather(
-        get_coordinates(trip.origin),
-        get_coordinates(trip.destination)
+        _resolve(trip.origin, trip.origin_coords),
+        _resolve(trip.destination, trip.destination_coords),
     )
 
     if not origin_coords:
@@ -180,6 +219,12 @@ async def check_rain(request: Request, trip: TripRequest):
     return {
         "origin": trip.origin,
         "destination": trip.destination,
+        "route": {
+            "origin": _place(origin_coords),
+            "destination": _place(destination_coords),
+            "distance_km": round(route_points[-1].get("distance_km", 0), 1),
+            "duration_minutes": round(trip_minutes),
+        },
         "departure_time": departure,
         "will_rain": will_rain,
         "max_precipitation_probability": max_prob,

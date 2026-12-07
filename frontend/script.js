@@ -14,7 +14,7 @@ const i18n = {
         umbrella: "Take an umbrella!",
         good: "You're good to go!",
         maxProb: (prob) => `Max precipitation probability: ${prob}%`,
-        around: (hour) => ` around ${hour}:00h`,
+        around: (time) => ` around ${time}`,
         locale: "en-US",
         routeAria: (from, to) => `Route from ${from} to ${to}`,
         mapAria: "Map of the route, coloured by chance of rain",
@@ -50,7 +50,7 @@ const i18n = {
         umbrella: "Leve um guarda-chuva!",
         good: "Pode ir tranquilo!",
         maxProb: (prob) => `Probabilidade máxima de chuva: ${prob}%`,
-        around: (hour) => ` por volta das ${hour}h.`,
+        around: (time) => ` por volta das ${time}`,
         locale: "pt-BR",
         routeAria: (from, to) => `Rota de ${from} até ${to}`,
         mapAria: "Mapa da rota, colorido pela chance de chuva",
@@ -127,8 +127,7 @@ function renderResult(data) {
         );
 
         if (maxPoint.precipitation_probability > 0) {
-            const hour = parseUtc(maxPoint.time).getHours();
-            detailText += t.around(hour);
+            detailText += t.around(formatTime(maxPoint.arrival ?? maxPoint.time));
         }
     }
 

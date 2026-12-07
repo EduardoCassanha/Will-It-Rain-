@@ -7,10 +7,11 @@
 // boundaries so every stretch can be coloured and highlighted on its own.
 const RouteView = (() => {
     const TIERS = [
-        { min: 70, key: 'veryLikely', color: '#a78bfa', weight: 7 },
-        { min: 40, key: 'likely', color: '#3b82f6', weight: 6 },
-        { min: 20, key: 'possible', color: '#7dd3fc', weight: 5 },
-        { min: 0, key: 'dry', color: '#6b7280', weight: 4 },
+        // One blue ramp: the rainier the stretch, the brighter it reads on the dark map
+        { min: 70, key: 'veryLikely', color: '#a8d4ff', weight: 6 },
+        { min: 40, key: 'likely', color: '#3b8eea', weight: 6 },
+        { min: 20, key: 'possible', color: '#3f6d9e', weight: 5 },
+        { min: 0, key: 'dry', color: '#66645f', weight: 4 },
     ];
 
     function tierFor(prob) {
@@ -63,8 +64,8 @@ const RouteView = (() => {
     const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // The map is the page's backdrop, so it exists before any search.
-    // `view` is [[lat, lon], zoom]; `offsetX` shifts it right of a side panel.
-    function init(container, view, offsetX = 0) {
+    // `view` is [[lat, lon], zoom].
+    function init(container, view) {
         if (map) return map;
         map = L.map(container, {
             zoomControl: false,
@@ -81,7 +82,6 @@ const RouteView = (() => {
         }).addTo(map);
         layer = L.layerGroup().addTo(map);
         map.setView(view[0], view[1]);
-        if (offsetX) map.panBy([-offsetX / 2, 0], { animate: false });
         return map;
     }
 
@@ -153,7 +153,7 @@ const RouteView = (() => {
         const extras = [];
 
         // Thin dark casing under the coloured stretches keeps them readable on any tile
-        const casing = L.polyline(geometry.map((g) => [g[0], g[1]]), { color: '#05070c', weight: 11, opacity: 0.65 }).addTo(layer);
+        const casing = L.polyline(geometry.map((g) => [g[0], g[1]]), { color: '#080808', weight: 10, opacity: 0.8 }).addTo(layer);
         extras.push(casing.getElement());
 
         stretches.forEach((stretch, i) => {
@@ -164,11 +164,12 @@ const RouteView = (() => {
             lines.push({ line, stretch });
         });
 
-        const endpoint = (latlng, color) => L.circleMarker(latlng, {
-            radius: 7, color: '#05070c', weight: 3, fillColor: color, fillOpacity: 1,
+        // Origin hollow, destination filled, like the From / To rows
+        const endpoint = (latlng, stroke, fill) => L.circleMarker(latlng, {
+            radius: 6, color: stroke, weight: 2, fillColor: fill, fillOpacity: 1,
         }).addTo(layer);
-        extras.push(endpoint([geometry[0][0], geometry[0][1]], '#eef2f8').getElement());
-        extras.push(endpoint([geometry.at(-1)[0], geometry.at(-1)[1]], '#7dd3fc').getElement());
+        extras.push(endpoint([geometry[0][0], geometry[0][1]], '#e9e7e2', '#0b0b0a').getElement());
+        extras.push(endpoint([geometry.at(-1)[0], geometry.at(-1)[1]], '#0b0b0a', '#e9e7e2').getElement());
 
         if (animate) {
             extras.forEach((el) => { el.style.opacity = '0'; });

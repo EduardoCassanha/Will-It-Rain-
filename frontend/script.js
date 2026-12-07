@@ -1,23 +1,23 @@
 const i18n = {
     en: {
-        subtitle: "See where and when it rains along your drive.",
-        originLabel: "Origin",
-        destinationLabel: "Destination",
-        originPlaceholder: "Where from?",
-        destinationPlaceholder: "Where to?",
+        subtitle: "Rain along your drive, stretch by stretch.",
+        originLabel: "From",
+        destinationLabel: "To",
+        originPlaceholder: "City or address",
+        destinationPlaceholder: "City or address",
         swapAria: "Swap origin and destination",
         whenLabel: "Leaving",
         chips: { now: "Now", in1: "+1 h", in3: "+3 h", tomorrow: "Tomorrow 8 AM", custom: "Pick…" },
-        examplesLabel: "Try",
+        examplesLabel: "Examples",
         langAria: "Language",
         btn: "Check the route",
-        btnLoading: "Checking the sky…",
+        btnLoading: "Checking the forecast",
         alertFields: "Fill in where you leave from and where you're going.",
         alertPast: "Departure time cannot be in the past.",
-        umbrella: "Take an umbrella",
-        good: "You're good to go",
-        peakAt: (time) => `Peak around ${time}`,
-        lowAll: "Low chance all the way",
+        umbrella: "Yes. Take an umbrella.",
+        good: "No. You're good to go.",
+        peakAt: (time) => `peak at ${time}`,
+        lowAll: "low all the way",
         pctLabel: "max. chance",
         bestTime: (shift, prob) => ({ lead: "Leave at ", rest: ` (${shift}) and the chance drops to ${prob}%.` }),
         later: (d) => `${d} later`,
@@ -48,24 +48,24 @@ const i18n = {
         errBusy: "The location service is busy. Try again in a few seconds.",
     },
     pt: {
-        subtitle: "Veja onde e quando chove no caminho da sua viagem.",
-        originLabel: "Origem",
-        destinationLabel: "Destino",
-        originPlaceholder: "De onde você sai?",
-        destinationPlaceholder: "Para onde vai?",
+        subtitle: "Chuva no caminho, trecho a trecho.",
+        originLabel: "De",
+        destinationLabel: "Para",
+        originPlaceholder: "Cidade ou endereço",
+        destinationPlaceholder: "Cidade ou endereço",
         swapAria: "Inverter origem e destino",
         whenLabel: "Saída",
         chips: { now: "Agora", in1: "+1 h", in3: "+3 h", tomorrow: "Amanhã 8h", custom: "Escolher…" },
-        examplesLabel: "Experimente",
+        examplesLabel: "Exemplos",
         langAria: "Idioma",
         btn: "Ver a rota",
-        btnLoading: "Olhando o céu…",
+        btnLoading: "Consultando a previsão",
         alertFields: "Preencha de onde você sai e para onde vai.",
         alertPast: "O horário de saída não pode estar no passado.",
-        umbrella: "Leve guarda-chuva",
-        good: "Pode ir tranquilo",
-        peakAt: (time) => `Pico por volta das ${time}`,
-        lowAll: "Chance baixa no caminho todo",
+        umbrella: "Sim. Leve guarda-chuva.",
+        good: "Não. Pode ir tranquilo.",
+        peakAt: (time) => `pico às ${time}`,
+        lowAll: "baixa no caminho todo",
         pctLabel: "chance máx.",
         bestTime: (shift, prob) => ({ lead: "Saindo às ", rest: ` (${shift}), a chance cai para ${prob}%.` }),
         later: (d) => `${d} depois`,
@@ -97,11 +97,6 @@ const i18n = {
     }
 }
 
-const ICONS = {
-    umbrella: '<svg viewBox="0 0 48 48"><path d="M24 6C13.5 6 5.4 13.7 5 23.6c2.4-2.2 5.2-2.2 7.6 0 2.4-2.2 5.2-2.2 7.6 0 1.1-1 2.3-1.6 3.8-1.6s2.7.6 3.8 1.6c2.4-2.2 5.2-2.2 7.6 0 2.4-2.2 5.2-2.2 7.6 0C42.6 13.7 34.5 6 24 6Z" fill="currentColor"/><path d="M24 22.5V37a4 4 0 0 1-8 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
-    sun: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="8.5" fill="currentColor"/><path d="M24 5v5M24 38v5M5 24h5M38 24h5M10.6 10.6l3.5 3.5M33.9 33.9l3.5 3.5M10.6 37.4l3.5-3.5M33.9 14.1l3.5-3.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
-};
-const SUN_COLOR = '#fbbf24';
 const DESKTOP = window.matchMedia('(min-width: 900px)');
 
 let currentLang = localStorage.getItem('lang') || 'en';
@@ -251,11 +246,10 @@ function renderPanel(data, stretches) {
     const prob = data.max_precipitation_probability ?? 0;
     const rain = Boolean(data.will_rain);
 
+    // The only colour in the verdict: the chance itself, in its rain tier
     const tier = RouteView.tierFor(prob);
-    const color = rain ? (tier.key === 'dry' ? '#7dd3fc' : tier.color) : SUN_COLOR;
-    document.body.style.setProperty('--verdict', color);
+    document.body.style.setProperty('--verdict', tier.key === 'dry' ? 'var(--text)' : tier.color);
 
-    document.getElementById('verdict-icon').innerHTML = rain ? ICONS.umbrella : ICONS.sun;
     document.getElementById('recommendation').textContent = rain ? t.umbrella : t.good;
     document.getElementById('verdict-pct').textContent = `${prob}%`;
     document.getElementById('verdict-pct-label').textContent = t.pctLabel;
@@ -442,14 +436,10 @@ function defaultView() {
     return [[20, 0], 3];
 }
 
-function panelInset() {
-    return DESKTOP.matches ? document.getElementById('panel').getBoundingClientRect().right : 0;
-}
-
-// Keeps the fitted route clear of the floating panel on wide screens.
 function mapPadding() {
-    if (DESKTOP.matches) return { topLeft: [panelInset() + 48, 64], bottomRight: [64, 64] };
-    return { topLeft: [28, 28], bottomRight: [28, 44] };
+    return DESKTOP.matches
+        ? { topLeft: [64, 64], bottomRight: [64, 64] }
+        : { topLeft: [28, 28], bottomRight: [28, 28] };
 }
 
 function setupMap() {
@@ -459,7 +449,7 @@ function setupMap() {
         container.hidden = true;
         return;
     }
-    RouteView.init(container, defaultView(), panelInset());
+    RouteView.init(container, defaultView());
 }
 
 // ---- Formatting ----
@@ -649,10 +639,6 @@ function swapPlaces() {
     const origin = originAutocomplete.snapshot();
     originAutocomplete.restore(destinationAutocomplete.snapshot());
     destinationAutocomplete.restore(origin);
-    const button = document.getElementById('swap');
-    button.classList.remove('spin');
-    void button.offsetWidth;  // restart the rotation
-    button.classList.add('spin');
 }
 
 let loading = false;

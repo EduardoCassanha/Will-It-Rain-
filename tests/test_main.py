@@ -101,3 +101,27 @@ def test_check_rain_returns_resolved_route_summary(mock_weather, mock_route, moc
         "distance_km": 52.3,
         "duration_minutes": 48,
     }
+
+
+@patch("backend.main.get_coordinates", new_callable=AsyncMock)
+@patch("backend.main.get_route", new_callable=AsyncMock)
+@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+def test_check_rain_uses_preselected_coordinates(mock_weather, mock_route, mock_coords):
+    mock_coords.return_value = {"name": "Guarulhos, São Paulo, Brazil", "label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53}
+    mock_route.return_value = [{"lat": -23.51, "lon": -46.87, "estimated_minutes": 0, "distance_km": 0}]
+    mock_weather.return_value = [{"precipitation_probability": 10}]
+
+    response = client.post("/check-rain", json={
+        "origin": "Barueri, São Paulo", "origin_coords": {"lat": -23.51, "lon": -46.87},
+        "destination": "Guarulhos",
+    })
+    assert response.status_code == 200
+    mock_coords.assert_awaited_once_with("Guarulhos")  # origin was not geocoded again
+    assert response.json()["route"]["origin"] == {"label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87}
+
+
+def test_check_rain_rejects_invalid_coordinates():
+    response = client.post("/check-rain", json={
+        "origin": "A", "origin_coords": {"lat": 120, "lon": 0}, "destination": "B",
+    })
+    assert response.status_code == 422

@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -109,10 +109,17 @@ app.add_middleware(
     allowed_hosts=allowed_hosts,
 )
 
+class Coordinates(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+
 class TripRequest(BaseModel):
     origin: str
     destination: str
     departure_time: Optional[datetime] = None
+    # Set when the user picked an autocomplete suggestion: skips geocoding the text again
+    origin_coords: Optional[Coordinates] = None
+    destination_coords: Optional[Coordinates] = None
 
     @field_validator('origin', 'destination')
     @classmethod
@@ -133,6 +140,11 @@ class TripRequest(BaseModel):
         if v.tzinfo is None:
             return v.replace(tzinfo=timezone.utc)
         return v.astimezone(timezone.utc)
+
+async def _resolve(text: str, coords: Optional[Coordinates]) -> Optional[dict]:
+    if coords is not None:
+        return {"name": text, "label": text, "lat": coords.lat, "lon": coords.lon}
+    return await get_coordinates(text)
 
 def _place(location: dict) -> dict:
     """What the API resolved an endpoint to, so users can spot a wrong guess."""
@@ -177,8 +189,8 @@ async def check_rain(request: Request, trip: TripRequest):
         raise HTTPException(status_code=400, detail=f"Departure is too far ahead. Forecasts are only available for the next {MAX_FORECAST_DAYS} days.")
 
     origin_coords, destination_coords = await asyncio.gather(
-        get_coordinates(trip.origin),
-        get_coordinates(trip.destination)
+        _resolve(trip.origin, trip.origin_coords),
+        _resolve(trip.destination, trip.destination_coords),
     )
 
     if not origin_coords:

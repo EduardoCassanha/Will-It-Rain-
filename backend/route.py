@@ -1,5 +1,7 @@
 import logging
+import math
 import os
+from bisect import bisect_left
 from dotenv import load_dotenv
 from backend.http_client import http_client
 
@@ -8,6 +10,40 @@ logger = logging.getLogger(__name__)
 
 ORS_API_KEY = os.getenv("ORS_API_KEY")
 ORS_URL = "https://api.openrouteservice.org/v2/directions/driving-car"
+EARTH_RADIUS_KM = 6371.0
+
+
+def haversine_km(a: list, b: list) -> float:
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(h))
+
+
+def cumulative_distances(coordinates: list) -> list[float]:
+    cumulative = [0.0]
+    for prev, curr in zip(coordinates, coordinates[1:]):
+        cumulative.append(cumulative[-1] + haversine_km(prev, curr))
+    return cumulative
+
+
+def sample_by_distance(cumulative: list[float], num_points: int) -> list[int]:
+    """Indices of coordinates closest to num_points + 1 evenly spaced distances, ends included."""
+    total = cumulative[-1]
+    last = len(cumulative) - 1
+    if total <= 0 or num_points < 1:
+        return [0] if last == 0 else [0, last]
+
+    indices = []
+    for k in range(num_points + 1):
+        target = total * k / num_points
+        j = min(bisect_left(cumulative, target), last)
+        if j > 0 and target - cumulative[j - 1] <= cumulative[j] - target:
+            j -= 1
+        if not indices or j != indices[-1]:
+            indices.append(j)
+    if indices[-1] != last:
+        indices.append(last)
+    return indices
 
 
 async def get_route(origin: dict, destination: dict) -> list[dict]:
@@ -57,20 +93,15 @@ async def get_route(origin: dict, destination: dict) -> list[dict]:
         ideal_points = int(distance_km / 20)
         num_points = max(5, min(ideal_points, 25))
 
-        total_coords = len(coordinates)
-        step = max(1, total_coords // num_points)
-
-        sampled = coordinates[::step]
-
-        if total_coords > 0 and coordinates[-1] not in sampled:
-            sampled.append(coordinates[-1])
+        # ORS coordinates are not evenly spaced: sample and time points by distance travelled
+        cumulative = cumulative_distances(coordinates)
+        total_km = cumulative[-1]
 
         points = []
-        num_sampled = len(sampled)
-
-        for i, coord in enumerate(sampled):
-            progress = i / (num_sampled - 1) if num_sampled > 1 else 1.0
+        for idx in sample_by_distance(cumulative, num_points):
+            progress = cumulative[idx] / total_km if total_km > 0 else (1.0 if idx else 0.0)
             estimated_minutes = (duration_seconds * progress) / 60
+            coord = coordinates[idx]
 
             points.append({
                 "lat": coord[1],

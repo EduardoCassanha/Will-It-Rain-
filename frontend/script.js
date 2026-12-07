@@ -227,6 +227,140 @@ const API_BASE = ['localhost', '127.0.0.1'].includes(location.hostname)
     ? 'http://localhost:8000'
     : 'https://api-will-it-rain.cassanha.com';
 const API_URL = `${API_BASE}/check-rain`;
+const AUTOCOMPLETE_URL = `${API_BASE}/autocomplete`;
+
+// Place suggestions while typing (ARIA combobox). Picking one stores its
+// coordinates, so /check-rain uses exactly that place instead of guessing.
+function setupAutocomplete(inputId, getNear) {
+    const input = document.getElementById(inputId);
+    const list = document.getElementById(`${inputId}-list`);
+    const state = { selected: null, items: [], active: -1, timer: null, controller: null };
+
+    function close() {
+        list.hidden = true;
+        list.replaceChildren();
+        state.items = [];
+        state.active = -1;
+        input.setAttribute('aria-expanded', 'false');
+        input.removeAttribute('aria-activedescendant');
+    }
+
+    function highlight(index) {
+        state.active = index;
+        [...list.children].forEach((li, i) => li.setAttribute('aria-selected', String(i === index)));
+        if (index >= 0) {
+            input.setAttribute('aria-activedescendant', list.children[index].id);
+            list.children[index].scrollIntoView({ block: 'nearest' });
+        } else {
+            input.removeAttribute('aria-activedescendant');
+        }
+    }
+
+    function choose(index) {
+        const s = state.items[index];
+        if (!s) return;
+        state.selected = s;
+        input.value = s.label;
+        close();
+    }
+
+    function render(suggestions) {
+        state.items = suggestions;
+        list.replaceChildren();
+        if (suggestions.length === 0 || document.activeElement !== input) {
+            close();
+            return;
+        }
+        suggestions.forEach((s, i) => {
+            const li = document.createElement('li');
+            li.id = `${inputId}-option-${i}`;
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', 'false');
+
+            const label = document.createElement('span');
+            label.className = 'suggestion-label';
+            label.textContent = s.label;
+            const detail = document.createElement('span');
+            detail.className = 'suggestion-detail';
+            detail.textContent = s.detail;
+
+            li.append(label, detail);
+            // mousedown (not click) fires before the input loses focus
+            li.addEventListener('mousedown', (e) => {
+                e.preventDefault();
+                choose(i);
+            });
+            list.appendChild(li);
+        });
+        list.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        highlight(-1);
+    }
+
+    async function fetchSuggestions(query) {
+        state.controller?.abort();
+        state.controller = new AbortController();
+
+        const params = new URLSearchParams({ q: query, lang: currentLang });
+        const near = getNear?.();
+        if (near) {
+            params.set('lat', near.lat.toFixed(4));
+            params.set('lon', near.lon.toFixed(4));
+        }
+        try {
+            const response = await fetch(`${AUTOCOMPLETE_URL}?${params}`, { signal: state.controller.signal });
+            if (!response.ok) return close();  // suggestions are optional: fail quietly
+            const data = await response.json();
+            if (input.value.trim() === query) render(data.suggestions || []);
+        } catch (e) {
+            if (e.name !== 'AbortError') close();
+        }
+    }
+
+    input.addEventListener('input', () => {
+        state.selected = null;  // typed text no longer matches the chosen place
+        clearTimeout(state.timer);
+        const query = input.value.trim();
+        if (query.length < 3) {
+            state.controller?.abort();
+            return close();
+        }
+        state.timer = setTimeout(() => fetchSuggestions(query), 300);
+    });
+
+    input.addEventListener('keydown', (e) => {
+        const open = !list.hidden && state.items.length > 0;
+        if (e.key === 'ArrowDown' && open) {
+            e.preventDefault();
+            highlight((state.active + 1) % state.items.length);
+        } else if (e.key === 'ArrowUp' && open) {
+            e.preventDefault();
+            highlight(state.active <= 0 ? state.items.length - 1 : state.active - 1);
+        } else if (e.key === 'Enter' && open && state.active >= 0) {
+            e.preventDefault();
+            choose(state.active);
+        } else if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            close();
+        }
+    });
+
+    input.addEventListener('blur', () => {
+        clearTimeout(state.timer);
+        close();
+    });
+
+    return {
+        // Coordinates only while the field still shows the chosen suggestion
+        coords() {
+            const s = state.selected;
+            return s && input.value.trim() === s.label ? { lat: s.lat, lon: s.lon } : null;
+        },
+    };
+}
+
+const originAutocomplete = setupAutocomplete('origin');
+const destinationAutocomplete = setupAutocomplete('destination', () => originAutocomplete.coords());
 
 document.getElementById('btn').addEventListener('click', handleSubmit);
 
@@ -263,7 +397,8 @@ async function handleSubmit() {
     lastError = null;
 
     try {
-        const data = await fetchWeather(origin, destination, departure);
+        const data = await fetchWeather(origin, destination, departure,
+            originAutocomplete.coords(), destinationAutocomplete.coords());
         lastData = data;
 
         renderResult(data);
@@ -279,8 +414,10 @@ async function handleSubmit() {
     }
 }
 
-async function fetchWeather(origin, destination, departure) {
+async function fetchWeather(origin, destination, departure, originCoords, destinationCoords) {
     const body = { origin, destination };
+    if (originCoords) body.origin_coords = originCoords;
+    if (destinationCoords) body.destination_coords = destinationCoords;
     if (departure) {
         const localDate = new Date(departure);
         body.departure_time = localDate.toISOString();

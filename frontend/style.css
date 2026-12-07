@@ -1,4 +1,5 @@
 :root {
+    color-scheme: dark;
     --bg: #0f0f0f;
     --surface: #1a1a1a;
     --border: #2a2a2a;
@@ -99,6 +100,59 @@ button:disabled {
     background: var(--border);
     color: var(--text-muted);
     cursor: not-allowed;
+}
+
+.combo {
+    position: relative;
+}
+
+.suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 10;
+    margin-top: 4px;
+    list-style: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    max-height: 18rem;
+    overflow-y: auto;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.suggestions[hidden] {
+    display: none;
+}
+
+.suggestions li {
+    padding: 0.6rem 1rem;
+    cursor: pointer;
+}
+
+.suggestions li + li {
+    border-top: 1px solid var(--border);
+}
+
+.suggestions li:hover,
+.suggestions li[aria-selected="true"] {
+    background: #242424;
+}
+
+.suggestion-label {
+    display: block;
+    font-size: 0.9rem;
+}
+
+.suggestion-detail {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .result {

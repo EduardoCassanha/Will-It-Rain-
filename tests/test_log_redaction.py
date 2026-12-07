@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -42,7 +43,9 @@ def tokens(monkeypatch):
 def test_geocoding_logs_do_not_contain_address(caplog, resp):
     caplog.set_level(logging.INFO)
     with patch.object(geocoding.http_client, "get", new=AsyncMock(return_value=resp)):
-        asyncio.run(geocoding.get_coordinates(ADDRESS))
+        # A busy or failing LocationIQ raises GeocodingUnavailable; the logs still matter
+        with contextlib.suppress(geocoding.GeocodingUnavailable):
+            asyncio.run(geocoding.get_coordinates(ADDRESS))
     assert_not_logged(caplog, ADDRESS, PLACE)
     assert f"len={len(ADDRESS)}" in caplog.text
 
@@ -56,5 +59,5 @@ def test_route_logs_do_not_contain_place_names(caplog, payload):
     origin = {"name": PLACE, "lat": 1.0, "lon": 2.0}
     destination = {"name": "Avenida Particular 9, Campinas", "lat": 3.0, "lon": 4.0}
     with patch.object(route.http_client, "get", new=AsyncMock(return_value=response(200, payload))):
-        assert asyncio.run(route.get_route(origin, destination)) == []
+        assert asyncio.run(route.get_route(origin, destination)) is None
     assert_not_logged(caplog, PLACE, destination["name"])

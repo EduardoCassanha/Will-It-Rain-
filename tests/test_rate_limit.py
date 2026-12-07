@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -68,13 +69,17 @@ def enabled_limiter():
     limiter.enabled = False
 
 
-@patch("backend.main.get_weather_for_points", new_callable=AsyncMock)
+@patch("backend.main.get_route_forecast", new_callable=AsyncMock)
 @patch("backend.main.get_route", new_callable=AsyncMock)
 @patch("backend.main.get_coordinates", new_callable=AsyncMock)
 def test_spoofed_header_cannot_bypass_limit(mock_coords, mock_route, mock_weather, enabled_limiter):
     mock_coords.return_value = {"name": "A", "lat": 0.0, "lon": 0.0}
-    mock_route.return_value = [{"lat": 0.0, "lon": 0.0, "estimated_minutes": 0}]
-    mock_weather.return_value = [{"precipitation_probability": 0}]
+    mock_route.return_value = {"points": [{"lat": 0.0, "lon": 0.0, "estimated_minutes": 0}], "geometry": []}
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    mock_weather.return_value = {
+        "weather": [{"precipitation_probability": 0, "precipitation_mm": 0, "lat": 0.0, "lon": 0.0, "time": now}],
+        "best_departure": None,
+    }
 
     client = TestClient(app, client=(DIRECT_PEER, 50000))
     body = {"origin": "A", "destination": "B"}

@@ -17,6 +17,7 @@ const i18n = {
         around: (hour) => ` around ${hour}:00h`,
         locale: "en-US",
         timelineTitle: "Along the route",
+        routeAria: (from, to) => `Route from ${from} to ${to}`,
         timelineAria: (time, prob) => `${time}: ${prob}% chance of rain`,
         errValidation: "Please check the origin and destination you entered.",
         errRateLimit: "Too many requests. Please wait a minute and try again.",
@@ -47,6 +48,7 @@ const i18n = {
         around: (hour) => ` por volta das ${hour}h.`,
         locale: "pt-BR",
         timelineTitle: "Ao longo da rota",
+        routeAria: (from, to) => `Rota de ${from} até ${to}`,
         timelineAria: (time, prob) => `${time}: ${prob}% de chance de chuva`,
         errValidation: "Verifique a origem e o destino informados.",
         errRateLimit: "Muitas requisições. Aguarde um minuto e tente novamente.",
@@ -121,7 +123,35 @@ function renderResult(data) {
     }
 
     document.getElementById('probability').textContent = detailText;
+    renderRouteSummary(data.route);
     renderTimeline(data.route_weather || []);
+}
+
+// Shows where the API actually resolved each endpoint, so a wrong guess
+// ("Centro" in another state) is obvious before trusting the forecast.
+function renderRouteSummary(route) {
+    const t = i18n[currentLang];
+    const container = document.getElementById('route-summary');
+    container.hidden = !route;
+    if (!route) return;
+
+    const from = route.origin.label;
+    const to = route.destination.label;
+    const places = document.getElementById('route-places');
+    places.textContent = `${from} → ${to}`;
+    places.setAttribute('aria-label', t.routeAria(from, to));
+
+    const km = new Intl.NumberFormat(t.locale, { maximumFractionDigits: route.distance_km < 10 ? 1 : 0 });
+    document.getElementById('route-stats').textContent =
+        `${km.format(route.distance_km)} km · ${formatDuration(route.duration_minutes)}`;
+}
+
+function formatDuration(minutes) {
+    const total = Math.max(0, Math.round(minutes));
+    const h = Math.floor(total / 60);
+    const m = total % 60;
+    if (h === 0) return `${m} min`;
+    return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 // The API returns naive UTC timestamps (e.g. "2026-12-06T14:00").

@@ -164,14 +164,20 @@ python -m pytest
     "origin": {"label": "Barueri, São Paulo", "lat": -23.51, "lon": -46.87},
     "destination": {"label": "Guarulhos, São Paulo", "lat": -23.46, "lon": -46.53},
     "distance_km": 43.2,
-    "duration_minutes": 35
+    "duration_minutes": 35,
+    "geometry": [[-23.51, -46.87, 0.0], [-23.49, -46.80, 8.4], "..."]
   },
   "will_rain": false,
   "max_precipitation_probability": 12,
   "recommendation": "You're good to go!",
-  "route_weather": [...]
+  "route_weather": [
+    {"lat": -23.5, "lon": -46.7, "distance_km": 21.6, "arrival": "2026-03-04T11:18Z",
+     "time": "2026-03-04T11:00", "precipitation_probability": 12, "precipitation_mm": 0.0}
+  ]
 }
 ```
+
+`route.geometry` is the simplified route shape (at most 500 `[lat, lon, km]` vertices, km = road distance from the origin) for drawing a map. Each `route_weather` point has its road distance, estimated pass time (`arrival`, UTC) and the matched forecast hour (`time`, UTC).
 
 **`GET /autocomplete?q=Guarul&lat=-23.51&lon=-46.87&lang=pt`**
 
